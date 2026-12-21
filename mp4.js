@@ -59,7 +59,41 @@ function createMovieMux({width,height,fps,rate,samples,priming=0}) {
       if(data.length>127)throw Error('AAC 配置过长');
       return join(bytes(id,data.length),data);
     };
-    const config=desc(4,bytes(0x40,0x15,0,0,0),u32(192000),u32(192000),desc(5,a.description));
+    const asc=raw=>{
+      if(!raw?.length || raw[0]!==3)return raw;
+      // Unwrap AudioSpecificConfig (tag 0x05) when WebKit supplies a full ES_Descriptor (tag 0x03).
+      let i=0;
+      const size=()=>{
+        let n=0;
+        for(let k=0;k<4;k++){
+          if(i>=raw.length)return -1;
+          const b=raw[i++];
+          n=(n<<7)|(b&127);
+          if(!(b&128))return n;
+        }
+        return -1;
+      };
+      while(i<raw.length){
+        const tag=raw[i++],len=size(),end=i+len;
+        if(len<0||end>raw.length)throw Error('AAC 编码配置不完整');
+        if(tag===3){
+          if(i+3>end)throw Error('AAC 编码配置不完整');
+          const flags=raw[i+2];i+=3;
+          if(flags&0x80)i+=2;
+          if(flags&0x40){if(i>=end)throw Error('AAC 编码配置不完整');i+=1+raw[i]}
+          if(flags&0x20)i+=2;
+          if(i>end)throw Error('AAC 编码配置不完整');
+        }else if(tag===4){
+          if(i+13>end)throw Error('AAC 编码配置不完整');
+          i+=13;
+        }else if(tag===5){
+          if(!len||len>32)throw Error('AAC 编码配置无效');
+          return raw.subarray(i,end);
+        }else i=end;
+      }
+      throw Error('AAC 编码配置缺少音频参数');
+    };
+    const config=desc(4,bytes(0x40,0x15,0,0,0),u32(192000),u32(192000),desc(5,asc(a.description)));
     const esds=full('esds',0,desc(3,u16(2),bytes(0),config,desc(6,bytes(2))));
     return box('mp4a',zeros(6),u16(1),zeros(8),u16(2),u16(16),zeros(4),u32(rate*65536),esds);
   }

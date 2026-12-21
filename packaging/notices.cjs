@@ -73,6 +73,23 @@ function webview2(pkg, dir) {
     read(__dirname, 'webview2-sdk.LICENSE'));
 }
 
+// Cargo packages omit LICENSE.md from the root of the objc2 workspace.
+// All five pinned revisions share the same LICENSE.md.
+const OBJC2_REVS = [
+  '7b1abfd750a2cacaea71d6a56ecfb83cb7de560b',
+  '8852b424193ca41602281b3d7540d7c8ed51e49a',
+  '8d214f5477365ffcbcbb7de058c86ed9a518efb7',
+  'b4167b582b2f75f9a1be75495c41b765344fd03c',
+  'd7d2fa23ceaa5e6096c923b081040e5d81b3b9df',
+];
+function objc2(dir) {
+  const rev = JSON.parse(read(dir, '.cargo_vcs_info.json')).git.sha1;
+  if (!OBJC2_REVS.includes(rev)) {
+    throw Error(`Recheck the upstream objc2 LICENSE.md at revision ${rev}`);
+  }
+  add(`https://github.com/madsmtm/objc2/blob/${rev}/LICENSE.md`, read(__dirname, 'objc2.LICENSE'));
+}
+
 for (const pkg of packages) {
   const dir = path.dirname(pkg.manifest_path);
   index.push('', `${key(pkg)} — ${pkg.license || 'see license file'}`,
@@ -82,10 +99,12 @@ for (const pkg of packages) {
     .map(f => path.relative(dir, path.join(f.parentPath, f.name)).split(path.sep).join('/'))
     .sort();
   const licenses = files.filter(file =>
-    /^(?:licen[cs]e|unlicense|copying|copyright|notices?|third[-_]party|patents?)(?:[._-]|$)/i.test(path.basename(file))
+    (/^(?:licen[cs]e|unlicense|copying|copyright|notices?|third[-_]party|patents?)(?:[._-]|$)/i.test(path.basename(file))
+      && !/\.(?:rs|c|h|cc|cpp|m|mm|js|cjs|mjs|ts|py|sh|toml|json|lock)$/i.test(file))
     || (pkg.license_file && path.resolve(dir, file) === path.resolve(dir, pkg.license_file)));
   for (const file of licenses) add(file, read(dir, file));
   if (pkg.repository === 'https://github.com/wravery/webview2-rs') webview2(pkg, dir);
+  else if (pkg.repository === 'https://github.com/madsmtm/objc2') objc2(dir);
   else if (!licenses.some(file => !file.includes('/'))) throw Error(`Missing license file for ${key(pkg)}`);
 
   // Some crates also credit contributors or third parties in Rust source headers.

@@ -29,7 +29,7 @@
 - **音轨**　默认使用原曲。分离后可选人声或伴奏，画面仍跟随人声音高。预览音量、静音、工作台的倍速、节拍器和跟唱录音都不会写入视频。对峰值过高的音频会统一降低增益，给 AAC 编码预留余量。
 - **保存**　视频在本机后台生成，无需录屏或额外安装 FFmpeg。生成时可切回音高分析，也可以取消任务。请保持程序开启，完成后点击「打开文件夹」或「复制路径」。保存目录与分轨相同，已有文件自动编号。视频设置在当前歌曲打开期间保留，切换页面不会改变原曲播放位置。
 
-Windows 端编码需要 WebView2 提供 H.264 和 AAC 支持；macOS 14/15 端自动由系统 WebKit 提供 H.264、由本机内置 `AudioToolbox` 提供 AAC 编码（macOS 26+ 优先使用原生 WebCodecs），均无需安装 FFmpeg。遇到编码器不可用的提示时，检查系统媒体组件或改用 720p、30 帧/秒。单个 MP4 需小于 4 GiB，超长录音请分段导出。使用浏览器打开单文件版时，导出受浏览器编码支持和可用内存限制。
+Windows 端编码需要 WebView2 提供 H.264 和 AAC 支持；macOS 桌面端统一由系统 WebKit 提供 H.264、由本机内置 `AudioToolbox` 提供 AAC 编码，均无需安装 FFmpeg。遇到编码器不可用的提示时，检查系统媒体组件或改用 720p、30 帧/秒。单个 MP4 需小于 4 GiB，超长录音请分段导出。使用浏览器打开单文件版时，导出受浏览器编码支持和可用内存限制。
 
 ### 节拍器
 
@@ -190,7 +190,7 @@ cargo run --release --locked --features smoke --bin Phonalyze
 `release.sh` 会自动下载并校验 `onnxruntime-osx-arm64-1.23.2.tgz`，生成 macOS 依赖声明，组装 `dist/Phonalyze.app`，产出 `dist/Phonalyze-macOS-arm64.dmg`、`dist/Phonalyze-macOS-arm64.zip` 及 `dist/SHA256SUMS-macOS.txt`（可通过 `CODESIGN_IDENTITY` 指定开发者证书，默认 ad-hoc 签名）。
 
 - `src/main.rs` 与 `src/platform.rs` 管理 Windows / macOS 窗口、WebView2 / WKWebView、原生菜单栏、进度与取消。界面通过进程内协议分块传输二进制 PCM，无需监听本机端口。
-- `src/aac.rs` 封装 macOS 系统 `AudioToolbox` AAC-LC 兜底编码与 ESDS 配置提取，保证 macOS 14/15 无 FFmpeg 导出音画同步的 MP4。
+- `src/aac.rs` 封装 macOS 系统 `AudioToolbox` AAC-LC 编码与 ESDS 配置提取，统一处理 macOS 14+ 桌面端的 AAC 编码延迟并无 FFmpeg 导出音画同步的 MP4。
 - `src/pitch.rs` 进行并行频谱分析、谐波候选选择和跨帧跟踪。`src/separate.rs` 与 `src/mdx.rs` 分别处理快速分离和 ONNX 推理。
 - `src/chroma.rs` 提取原曲音级特征，`tonality.js` 估算调性变化，`duet.js` 处理双轨对齐、跟唱和试听。
 - `roll.js`、`spectrogram.js` 和 `insights.js` 负责音高图、分块频谱和音域统计。`studio.js` 管理任务与曲库，`lyrics.js` 管理歌词。

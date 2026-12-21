@@ -1,6 +1,6 @@
-//! Native macOS AudioToolbox AAC-LC encoder fallback for macOS 14/15 WebKit
-//! (where WebCodecs AudioEncoder is unavailable), plus cross-platform ESDS
-//! AudioSpecificConfig extraction tested on all targets.
+//! Native macOS AudioToolbox AAC-LC encoder used by the macOS desktop app
+//! (for consistent priming delay and AudioSpecificConfig across macOS 14+ WebKit
+//! versions), plus cross-platform ESDS AudioSpecificConfig extraction tested on all targets.
 
 /// Parse ISO 14496-1 expandable descriptor length (up to 4 bytes, 7 bits/byte).
 fn read_descriptor_len(data: &[u8], pos: &mut usize) -> Option<usize> {
@@ -554,8 +554,9 @@ mod tests {
                 pcm.extend_from_slice(&v.to_le_bytes());
                 pcm.extend_from_slice(&v.to_le_bytes());
             }
-            let mut encoded = enc.encode_chunk(0, &pcm[..pcm.len() / 2 & !7]).unwrap();
-            encoded.extend(enc.encode_chunk(1, &pcm[pcm.len() / 2 & !7..]).unwrap());
+            let mid = (pcm.len() / 2) & !7;
+            let mut encoded = enc.encode_chunk(0, &pcm[..mid]).unwrap();
+            encoded.extend(enc.encode_chunk(1, &pcm[mid..]).unwrap());
             encoded.extend(enc.flush(2).unwrap());
             let mut count = 0u64;
             let mut pos = 0usize;

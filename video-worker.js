@@ -48,11 +48,14 @@ async function encodeMovie(project,sink,progress){
   }
   if(!videoConfig)throw Error(mac?'当前设备不支持此 H.264 规格，请尝试 720p、30 帧':
     '当前设备不支持此 H.264 规格，请尝试 720p、30 帧或更新 WebView2');
-  const webAudio=typeof AudioEncoder!=='undefined'&&(await AudioEncoder.isConfigSupported(audioConfig)).supported;
-  if(!webAudio&&!aacFallback)
+  // On macOS desktop, always encode AAC via native AudioToolbox so priming delay
+  // and AudioSpecificConfig stay consistent across macOS 14–27+ WebKit versions.
+  const useNativeAac=!!aacFallback;
+  const webAudio=!useNativeAac&&typeof AudioEncoder!=='undefined'&&(await AudioEncoder.isConfigSupported(audioConfig)).supported;
+  if(!useNativeAac&&!webAudio)
     throw Error(mac?'当前系统未提供 WebCodecs AAC 编码器，请使用 macOS 桌面版 Phonalyze':
       '系统未提供 AAC 编码器，请检查 Windows 媒体组件并更新 WebView2');
-  const nativeAac=webAudio?null:await sink('aac-begin',rate);
+  const nativeAac=useNativeAac?await sink('aac-begin',rate):null;
   const mux=createMovieMux({width,height,fps,rate,samples,priming:nativeAac?.priming||0});
   const canvas=new OffscreenCanvas(width,height);
   const draw=createVideoScene(canvas,project,project.art);
@@ -100,7 +103,7 @@ async function encodeMovie(project,sink,progress){
     }
     if(error)throw error;
   }
-  // Batch stereo f32 frames (~0.75 s) per AudioToolbox IPC call when using macOS AAC fallback.
+  // Batch stereo f32 frames (~0.75 s) per AudioToolbox IPC call on macOS desktop.
   const aacBatchCap=32768;
   let aacBatch=nativeAac?new Float32Array(aacBatchCap*2):null,aacFill=0;
   async function sendAacBatch(){

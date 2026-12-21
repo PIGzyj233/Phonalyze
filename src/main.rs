@@ -209,8 +209,42 @@ mod desktop {
 
     impl Shared {
         fn shutdown(&self) {
-            self.upload.lock().unwrap().take();
-            self.export.lock().unwrap().take();
+            let _upload = self.upload.lock().unwrap().take();
+            let _export = self.export.lock().unwrap().take();
+        }
+
+        fn append_upload(
+            &self,
+            id: u64,
+            seq: usize,
+            data: &[u8],
+        ) -> Result<(), (u16, &'static str)> {
+            let mut discarded = None;
+            let result = {
+                let mut upload = self.upload.lock().unwrap();
+                let Some(mut state) = upload.take() else {
+                    return Err((422, "分析任务已取消或结束"));
+                };
+                if state.id != id {
+                    *upload = Some(state);
+                    return Err((409, "分析任务不匹配"));
+                }
+                if seq != state.sequence
+                    || data.is_empty()
+                    || data.len() > MAX_CHUNK_BYTES
+                    || state.bytes.len().saturating_add(data.len()) > state.expected
+                {
+                    discarded = Some(state);
+                    Err((422, "音频传输分片不完整或超出大小限制"))
+                } else {
+                    state.bytes.extend_from_slice(data);
+                    state.sequence += 1;
+                    *upload = Some(state);
+                    Ok(())
+                }
+            };
+            drop(discarded);
+            result
         }
     }
 
@@ -319,12 +353,17 @@ mod desktop {
             done: AtomicU32::new(0),
             cancelled: AtomicBool::new(false),
         });
-        {
+        let busy = {
             let mut state = shared.active.lock().unwrap();
             if state.is_some() {
-                return reply(resp, 409, plain, "已有分析任务运行中");
+                true
+            } else {
+                *state = Some(job.clone());
+                false
             }
-            *state = Some(job.clone());
+        };
+        if busy {
+            return reply(resp, 409, plain, "已有分析任务运行中");
         }
         thread::spawn(move || {
             let output = std::panic::catch_unwind(|| {
@@ -519,25 +558,27 @@ mod desktop {
             }
             Some("status") | Some("cancel") => {
                 if parts[2] == "cancel" {
-                    let mut upload = shared.upload.lock().unwrap();
-                    if upload.as_ref().map(|u| u.id) == Some(id) {
-                        upload.take();
-                    }
+                    let _discarded = {
+                        let mut upload = shared.upload.lock().unwrap();
+                        if upload.as_ref().map(|u| u.id) == Some(id) {
+                            upload.take()
+                        } else {
+                            None
+                        }
+                    };
                 }
-                let state = shared.active.lock().unwrap();
-                if let Some(job) = state.as_ref().filter(|job| job.id == id) {
-                    if parts[2] == "cancel" {
-                        job.cancelled.store(true, Ordering::Relaxed);
+                let progress = {
+                    let state = shared.active.lock().unwrap();
+                    if let Some(job) = state.as_ref().filter(|job| job.id == id) {
+                        if parts[2] == "cancel" {
+                            job.cancelled.store(true, Ordering::Relaxed);
+                        }
+                        job.done.load(Ordering::Relaxed).to_string()
+                    } else {
+                        "0".to_owned()
                     }
-                    reply(
-                        resp,
-                        200,
-                        plain,
-                        job.done.load(Ordering::Relaxed).to_string(),
-                    )
-                } else {
-                    reply(resp, 200, plain, "0")
-                }
+                };
+                reply(resp, 200, plain, progress);
             }
             Some("analyze-begin") if parts.len() == 8 && id != 0 && req.method() == "POST" => {
                 let mode = parts[4].to_owned();
@@ -554,55 +595,45 @@ mod desktop {
                 {
                     return reply(resp, 422, plain, "音频为空、格式无效或解码后的音频过长，请分段导入");
                 }
-                if shared.active.lock().unwrap().is_some() {
-                    return reply(resp, 409, plain, "已有分析任务运行中");
+                let result: Result<(), (u16, &'static str)> = (|| {
+                    if shared.active.lock().unwrap().is_some() {
+                        return Err((409, "已有分析任务运行中"));
+                    }
+                    let mut upload = shared.upload.lock().unwrap();
+                    if upload.is_some() {
+                        return Err((409, "已有分析任务运行中"));
+                    }
+                    let mut bytes = Vec::new();
+                    if bytes.try_reserve_exact(expected).is_err() {
+                        return Err((422, "可用内存不足，请分段导入较短的音频"));
+                    }
+                    *upload = Some(Upload {
+                        id,
+                        mode,
+                        rate,
+                        channels,
+                        expected,
+                        sequence: 0,
+                        bytes,
+                    });
+                    Ok(())
+                })();
+                match result {
+                    Ok(()) => reply(resp, 200, plain, "ok"),
+                    Err((status, msg)) => reply(resp, status, plain, msg),
                 }
-                let mut upload = shared.upload.lock().unwrap();
-                if upload.is_some() {
-                    return reply(resp, 409, plain, "已有分析任务运行中");
-                }
-                let mut bytes = Vec::new();
-                if bytes.try_reserve_exact(expected).is_err() {
-                    return reply(resp, 422, plain, "可用内存不足，请分段导入较短的音频");
-                }
-                *upload = Some(Upload {
-                    id,
-                    mode,
-                    rate,
-                    channels,
-                    expected,
-                    sequence: 0,
-                    bytes,
-                });
-                reply(resp, 200, plain, "ok");
             }
             Some("analyze-append") if parts.len() == 5 && id != 0 && req.method() == "POST" => {
                 let seq = parts[4].parse::<usize>().unwrap_or(usize::MAX);
                 let data = req.into_body();
-                thread::spawn(move || {
-                    let mut upload = shared.upload.lock().unwrap();
-                    let Some(mut state) = upload.take() else {
-                        return reply(resp, 422, plain, "分析任务已取消或结束");
-                    };
-                    if state.id != id {
-                        *upload = Some(state);
-                        return reply(resp, 409, plain, "分析任务不匹配");
-                    }
-                    if seq != state.sequence
-                        || data.is_empty()
-                        || data.len() > MAX_CHUNK_BYTES
-                        || state.bytes.len().saturating_add(data.len()) > state.expected
-                    {
-                        return reply(resp, 422, plain, "音频传输分片不完整或超出大小限制");
-                    }
-                    state.bytes.extend_from_slice(&data);
-                    state.sequence += 1;
-                    *upload = Some(state);
-                    reply(resp, 200, plain, "ok");
+                thread::spawn(move || match shared.append_upload(id, seq, &data) {
+                    Ok(()) => reply(resp, 200, plain, "ok"),
+                    Err((status, msg)) => reply(resp, status, plain, msg),
                 });
             }
             Some("analyze-run") if parts.len() == 4 && id != 0 && req.method() == "POST" => {
-                let Some(state) = shared.upload.lock().unwrap().take() else {
+                let state = shared.upload.lock().unwrap().take();
+                let Some(state) = state else {
                     return reply(resp, 422, plain, "分析任务已取消或结束");
                 };
                 if state.id != id || state.bytes.len() != state.expected {
@@ -844,6 +875,38 @@ mod desktop {
                 _ => (),
             }
         })
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn upload_append_releases_lock_on_every_outcome() {
+            let shared = Shared::default();
+            assert_eq!(shared.append_upload(1, 0, &[1, 2, 3, 4]).unwrap_err().0, 422);
+            assert!(shared.upload.try_lock().is_ok());
+
+            *shared.upload.lock().unwrap() = Some(Upload {
+                id: 7,
+                mode: "dry".into(),
+                rate: 44100,
+                channels: 1,
+                expected: 8,
+                sequence: 0,
+                bytes: Vec::with_capacity(8),
+            });
+            assert_eq!(shared.append_upload(9, 0, &[1, 2, 3, 4]).unwrap_err().0, 409);
+            assert!(shared.upload.try_lock().is_ok());
+
+            assert!(shared.append_upload(7, 0, &[1, 2, 3, 4]).is_ok());
+            assert!(shared.upload.try_lock().is_ok());
+            assert_eq!(shared.upload.lock().unwrap().as_ref().unwrap().sequence, 1);
+
+            assert_eq!(shared.append_upload(7, 9, &[5, 6, 7, 8]).unwrap_err().0, 422);
+            assert!(shared.upload.try_lock().is_ok());
+            assert!(shared.upload.lock().unwrap().is_none());
+        }
     }
 }
 

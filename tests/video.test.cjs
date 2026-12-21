@@ -162,6 +162,103 @@ test('mux rejects incomplete, duplicate or out-of-range frames and excessive fil
   assert.throws(()=>fake().add(false,{byteLength:4},{description:Uint8Array.of(1)}),/参数/);
 });
 
+test('mux unwraps ES_Descriptor audio descriptions to raw AudioSpecificConfig',()=>{
+  const appleEsds=Uint8Array.of(
+    0x03,0x80,0x80,0x80,0x22,0x00,0x00,0x00,
+    0x04,0x80,0x80,0x80,0x14,0x40,0x15,0x00,0x00,0x00,0x00,0x02,0xee,0x00,0x00,0x02,0xee,0x00,
+    0x05,0x80,0x80,0x80,0x02,0x12,0x10,
+    0x06,0x80,0x80,0x80,0x01,0x02
+  );
+  const compactEsds=Uint8Array.of(
+    0x03,0x19,0x00,0x02,0x00,0x04,0x11,0x40,0x15,0x00,0x00,0x00,0x00,0x02,0xee,0x00,0x00,0x02,0xee,0x00,
+    0x05,0x02,0x12,0x10,0x06,0x01,0x02
+  );
+  const build=desc=>{
+    const m=mux(settings);
+    for(let i=0;i<m.packets;i++){
+      if(i<m.frames)m.add(true,{type:i?'delta':'key',timestamp:Math.round(i*1e6/30),byteLength:7},{description:Uint8Array.of(1,100,0,42)});
+      m.add(false,{byteLength:4},{description:desc});
+    }
+    return Buffer.from(m.finish());
+  };
+  const expected=build(Uint8Array.of(0x12,0x10));
+  assert.deepEqual(build(appleEsds),expected);
+  assert.deepEqual(build(compactEsds),expected);
+  assert.throws(()=>build(appleEsds.subarray(0,20)),/AAC 编码配置/);
+});
+
+test('macOS desktop always prefers native AudioToolbox AAC even when WebCodecs AudioEncoder is available',async()=>{
+  const fs=require('node:fs');
+  const path=require('node:path');
+  const vm=require('node:vm');
+  const runEncode=async aacFallback=>{
+    let webAudioChecked=false,webAudioCreated=false;
+    const calls=[];
+    const pack=n=>{
+      const buf=new Uint8Array(n*8),view=new DataView(buf.buffer);
+      for(let i=0;i<n;i++){view.setUint32(i*8,4,true);buf.set([1,2,3,4],i*8+4)}
+      return buf;
+    };
+    const sandbox={
+      Float32Array,Uint8Array,DataView,Promise,Math,Error,Set,Array,Number,Object,performance,setTimeout,clearTimeout,
+      OffscreenCanvas:class{constructor(w,h){this.width=w;this.height=h}},
+      VideoFrame:class{constructor(_c,{timestamp}){this.timestamp=timestamp}close(){}},
+      AudioData:class{constructor(init){this.init=init}close(){}},
+      VideoEncoder:class{
+        static async isConfigSupported(){return {supported:true}}
+        constructor({output}){this._output=output;this.encodeQueueSize=0;this.state='unconfigured'}
+        configure(){this.state='configured'}
+        encode(frame,{keyFrame}){
+          this._output({type:keyFrame?'key':'delta',timestamp:frame.timestamp,byteLength:7,copyTo:b=>b.fill(9)},
+            {decoderConfig:{description:Uint8Array.of(1,100,0,42)}});
+        }
+        async flush(){}
+        close(){this.state='closed'}
+      },
+      AudioEncoder:class{
+        static async isConfigSupported(){webAudioChecked=true;return {supported:true}}
+        constructor({output}){webAudioCreated=true;this._output=output;this.encodeQueueSize=0;this.state='unconfigured'}
+        configure(){this.state='configured'}
+        encode(){
+          this._output({byteLength:4,copyTo:b=>b.fill(5)},{decoderConfig:{description:Uint8Array.of(0x12,0x10)}});
+        }
+        async flush(){}
+        close(){this.state='closed'}
+      },
+      createVideoScene:()=>()=>{},
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(fs.readFileSync(path.join(__dirname,'../mp4.js'),'utf8'),sandbox);
+    vm.runInContext(fs.readFileSync(path.join(__dirname,'../video-worker.js'),'utf8'),sandbox);
+    const mix=new Float32Array(4410);
+    let header;
+    await sandbox.encodeMovie(
+      {width:1280,height:720,fps:30,start:0,end:0.1,sampleRate:44100,mix,source:'original',platform:'macos',aacFallback},
+      async(type,data)=>{
+        calls.push(type);
+        if(type==='aac-begin')return {description:Uint8Array.of(0x12,0x10),priming:2112};
+        if(type==='aac-chunk')return new Uint8Array(0);
+        if(type==='aac-flush')return pack(Math.ceil((4410+2112)/1024));
+        if(type==='finish')header=Buffer.from(data);
+      },
+      ()=>{}
+    );
+    return {webAudioChecked,webAudioCreated,calls,header};
+  };
+
+  const native=await runEncode(true);
+  assert.equal(native.webAudioChecked,false);
+  assert.equal(native.webAudioCreated,false);
+  assert.ok(native.calls.includes('aac-begin') && native.calls.includes('aac-flush'));
+  const [,sound]=boxes(child(native.header.subarray(0,-8),'moov')).filter(b=>b.type==='trak').map(b=>b.body);
+  assert.deepEqual(ints(child(sound,'edts','elst')),[0,1,4410,2112,65536]);
+
+  const web=await runEncode(false);
+  assert.equal(web.webAudioChecked,true);
+  assert.equal(web.webAudioCreated,true);
+  assert.equal(web.calls.includes('aac-begin'),false);
+});
+
 test('short, dense and top-row video notes retain distinct two-line labels',()=>{
   const {placeLabels}=require('../video-scene.js');
   for(const pixels of [155,145]){
