@@ -21,26 +21,102 @@ const FADE: usize = 15 * HOP;
 const STRIDE: usize = SEGMENT - 2 * GUARD - FADE;
 const MODEL: &str = "UVR-MDX-NET-Voc_FT.onnx";
 const MODEL_HASH: &str = "534b2070fcc7df514b13ef660dc8cbb328679c2374d04354a5c42bb14ecce111";
+#[cfg(any(windows, target_os = "macos"))]
+const MODEL_URLS: [&str; 2] = [
+    "https://github.com/lululu0515/Phonalyze/releases/download/v1.0.0/UVR-MDX-NET-Voc_FT.onnx",
+    "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Voc_FT.onnx",
+];
 
-#[cfg(windows)]
+fn model_write_dir(home: &Path) -> Result<PathBuf, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = home;
+        let user_home = std::env::var_os("HOME").ok_or("无法获取 macOS 用户目录")?;
+        Ok(PathBuf::from(user_home).join("Library/Application Support/Phonalyze/models"))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Ok(home.join("models"))
+    }
+}
+
+fn model_read_path(home: &Path) -> PathBuf {
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(dir) = model_write_dir(home) {
+            let primary = dir.join(MODEL);
+            if primary.is_file() {
+                return primary;
+            }
+            let local = home.join("models").join(MODEL);
+            if local.is_file() {
+                return local;
+            }
+            return primary;
+        }
+    }
+    home.join("models").join(MODEL)
+}
+
+#[cfg(any(windows, target_os = "macos"))]
 pub fn install(home: &Path) -> Result<(), String> {
-    use std::{env, os::windows::process::CommandExt, process::Command};
+    use std::process::Command;
+    #[cfg(windows)]
+    use std::os::windows::process::CommandExt;
+
     runtime_path(home)?;
-    let dir = home.join("models");
+    let dir = model_write_dir(home)?;
     fs::create_dir_all(&dir).map_err(|_| "无法写入模型目录")?;
     let dest = dir.join(MODEL);
     if dest.exists() {
         return checked_model(home).map(|_| ());
     }
     let tmp = dir.join(format!("voc-{}.part", std::process::id()));
-    let curl = PathBuf::from(env::var_os("SystemRoot").ok_or("Windows 系统目录不可用")?)
+    #[cfg(windows)]
+    let curl = PathBuf::from(std::env::var_os("SystemRoot").ok_or("Windows 系统目录不可用")?)
         .join("System32/curl.exe");
+    #[cfg(target_os = "macos")]
+    let curl = PathBuf::from("/usr/bin/curl");
+
     let result = (|| {
-        let status=Command::new(curl).creation_flags(0x08000000)
-            .args(["-q","--fail","--silent","--location","--proto","=https","--connect-timeout","20","--max-time","360","--max-filesize","70000000","-o"])
-            .arg(&tmp).arg("https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Voc_FT.onnx")
-            .status().map_err(|_|"未找到 Windows curl，请手动安装模型")?;
-        if !status.success() {
+        let mut downloaded = false;
+        for url in MODEL_URLS {
+            let _ = fs::remove_file(&tmp);
+            let mut cmd = Command::new(&curl);
+            #[cfg(windows)]
+            cmd.creation_flags(0x08000000);
+            let status = cmd
+                .args([
+                    "-q",
+                    "--fail",
+                    "--silent",
+                    "--location",
+                    "--proto",
+                    "=https",
+                    "--connect-timeout",
+                    "20",
+                    "--max-time",
+                    "360",
+                    "--max-filesize",
+                    "70000000",
+                    "-o",
+                ])
+                .arg(&tmp)
+                .arg(url)
+                .status()
+                .map_err(|_| {
+                    if cfg!(target_os = "macos") {
+                        "未找到系统 curl，请手动安装模型"
+                    } else {
+                        "未找到 Windows curl，请手动安装模型"
+                    }
+                })?;
+            if status.success() {
+                downloaded = true;
+                break;
+            }
+        }
+        if !downloaded {
             return Err("下载未完成，请检查 GitHub 连接或手动安装模型".to_string());
         }
         let bytes = fs::read(&tmp).map_err(|_| "无法读取下载文件")?;
@@ -56,27 +132,46 @@ pub fn install(home: &Path) -> Result<(), String> {
 }
 
 pub fn available(home: &Path) -> bool {
-    home.join("models").join(MODEL).is_file() && home.join("onnxruntime.dll").is_file()
+    runtime_path(home).is_ok() && model_read_path(home).is_file()
 }
 
 fn runtime_path(home: &Path) -> Result<PathBuf, String> {
-    let dll = home.join("onnxruntime.dll");
-    if !dll.is_file() {
-        return Err("程序目录缺少 onnxruntime.dll。请重新解压完整便携包或重新安装 Phonalyze。仍可使用快速分离。".into());
+    #[cfg(target_os = "macos")]
+    {
+        let candidates = [
+            home.join("../Frameworks/libonnxruntime.dylib"),
+            home.join("../Frameworks/libonnxruntime.1.23.2.dylib"),
+            home.join("libonnxruntime.dylib"),
+            home.join("libonnxruntime.1.23.2.dylib"),
+        ];
+        if let Some(found) = candidates.into_iter().find(|p| p.is_file()) {
+            return Ok(found);
+        }
+        Err("应用包缺少 libonnxruntime.dylib。请重新下载完整安装包，或先使用快速分离。".into())
     }
-    Ok(dll)
+    #[cfg(not(target_os = "macos"))]
+    {
+        let dll = home.join("onnxruntime.dll");
+        if !dll.is_file() {
+            return Err("程序目录缺少 onnxruntime.dll。请重新解压完整便携包或重新安装 Phonalyze。仍可使用快速分离。".into());
+        }
+        Ok(dll)
+    }
 }
 
 fn checked_model(home: &Path) -> Result<PathBuf, String> {
-    let path = home.join("models").join(MODEL);
+    let path = model_read_path(home);
     let bytes = fs::read(&path).map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => {
             "找不到人声模型。请重启后选择「AI 人声分离」下载模型，或使用快速分离。".to_owned()
         }
-        _ => format!("无法读取 models\\{MODEL}，请检查文件权限。"),
+        _ => format!("无法读取 {}，请检查文件权限。", path.display()),
     })?;
     if format!("{:x}", Sha256::digest(&bytes)) != MODEL_HASH {
-        return Err(format!("模型校验失败。请手动移除程序目录中的 models\\{MODEL}，重启后选择「AI 人声分离」重新下载。"));
+        return Err(format!(
+            "模型校验失败。请手动移除 {}，重启后选择「AI 人声分离」重新下载。",
+            path.display()
+        ));
     }
     Ok(path)
 }

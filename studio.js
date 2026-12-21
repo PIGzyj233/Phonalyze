@@ -111,7 +111,8 @@
         const ctx=canvas.getContext('2d');
         ctx.imageSmoothingQuality='high';
         ctx.drawImage(bitmap,(bitmap.width-side)/2,(bitmap.height-side)/2,side,side,0,0,canvas.width,canvas.height);
-        return canvas.toDataURL('image/webp',.91);
+        const webp=canvas.toDataURL('image/webp',.91);
+        return webp.startsWith('data:image/webp')?webp:canvas.toDataURL('image/jpeg',.9);
       }
       return {cover:square(480),thumb:square(80)};
     } catch {return {}} finally {bitmap?.close()}
@@ -137,8 +138,8 @@
     const channels=method!=='dry' && data.buffer?.numberOfChannels===2?2:1;
     const parts=channels===2?[data.buffer.getChannelData(0),data.buffer.getChannelData(1)]:[data.samples];
     if(method==='stem')parts.push(data.voice);
-    const bytes=new Blob(parts,{type:'application/octet-stream'});
-    if(bytes.size>512*1024*1024) throw new Error('解码后音频超过 512 MB，请分段导入');
+    const totalBytes=parts.reduce((sum,arr)=>sum+arr.byteLength,0);
+    if(totalBytes>512*1024*1024) throw new Error('解码后音频超过 512 MB，请分段导入');
     const request=(cmd,params={})=>fetch('/engine/'+cmd,{headers:{'X-Phonalyze':'1'},...params});
     const cancel=()=>request('cancel/'+token,{method:'POST'}).catch(()=>{});
     signal.addEventListener('abort',cancel,{once:true});
@@ -153,8 +154,28 @@
       } catch { /* the result request carries errors */ }
       finally { pending=false; }
     },220);
+    let started=false,ran=false;
     try {
-      const response=await request(['analyze',token,method,data.sampleRate,channels].join('/'),{method:'POST',body:bytes});
+      // Stream Uint8Array chunks instead of a single Blob POST to stay safe on
+      // macOS WKURLSchemeHandler and avoid large single-message IPC spikes.
+      const begin=await request(['analyze-begin',token,method,data.sampleRate,channels,totalBytes].join('/'),{method:'POST'});
+      signal.throwIfAborted();
+      if(!begin.ok) throw new Error(await begin.text());
+      started=true;
+      const chunkBytes=4*1024*1024;
+      let seq=0;
+      for(const plane of parts){
+        for(let off=0;off<plane.byteLength;off+=chunkBytes){
+          signal.throwIfAborted();
+          const len=Math.min(chunkBytes,plane.byteLength-off);
+          const slice=new Uint8Array(plane.buffer,plane.byteOffset+off,len).slice();
+          const up=await request(['analyze-append',token,seq++].join('/'),{method:'POST',body:slice});
+          signal.throwIfAborted();
+          if(!up.ok) throw new Error(await up.text());
+        }
+      }
+      ran=true;
+      const response=await request(['analyze-run',token].join('/'),{method:'POST'});
       signal.throwIfAborted();
       if(!response.ok) throw new Error(await response.text());
       const body=await response.arrayBuffer();
@@ -162,6 +183,7 @@
       if(result.voice && result.voice.length!==data.samples.length) throw new Error('分轨长度与原音不一致');
       return result;
     } finally {
+      if(started && !ran) cancel();
       finished=true; clearInterval(timer); signal.removeEventListener('abort',cancel);
     }
   }
@@ -248,7 +270,8 @@
       try{localStorage.setItem(storeKey,id)}catch{}
     }
     function offerDownload(){
-      showDialog('安装 AI 人声分离模型','<p>从 GitHub 的 TRvlvr/model_repo 下载约 67 MB 的 UVR-MDX-NET-Voc_FT 模型。应用会校验文件完整性，保存在程序的 models 文件夹中。下载后可离线使用，音频不会上传。</p><p>请遵守模型发布者的使用条款。也可关闭此窗口，继续使用快速分离。</p><div class="dialog-buttons"><button class="btn primary" id="getModel">下载并启用</button></div>');
+      const modelDest=native?.platform==='macos'?'应用数据目录（~/Library/Application Support/Phonalyze/models）':'程序的 models 文件夹';
+      showDialog('安装 AI 人声分离模型','<p>从 GitHub 下载约 67 MB 的 UVR-MDX-NET-Voc_FT 模型。应用会校验文件完整性，保存在'+modelDest+'中。下载后可离线使用，音频不会上传。</p><p>请遵守模型发布者的使用条款。也可关闭此窗口，继续使用快速分离。</p><div class="dialog-buttons"><button class="btn primary" id="getModel">下载并启用</button></div>');
       $('getModel').onclick=async()=>{
         if(installing)return;
         installing=true;

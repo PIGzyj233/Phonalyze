@@ -1,9 +1,9 @@
 // Non-fragmented H.264 + AAC MP4. Keep only the sample tables in memory.
 // Each encoded packet is a chunk, so the two encoders may finish in any order.
-function createMovieMux({width,height,fps,rate,samples}) {
-  const frames=Math.ceil(samples*fps/rate), packets=Math.ceil(samples/1024);
+function createMovieMux({width,height,fps,rate,samples,priming=0}) {
+  const frames=Math.ceil(samples*fps/rate), packets=Math.ceil((samples+priming)/1024);
   const reserve=Math.ceil((8192+frames*20+packets*8)/4096)*4096;
-  if(reserve>32*1024*1024 || samples>0xffffffff)throw Error('视频过长，请选择 A–B 片段');
+  if(reserve>32*1024*1024 || samples>0xffffffff || priming<0 || priming>0xffffffff)throw Error('视频过长，请选择 A–B 片段');
   const bytes=(...xs)=>Uint8Array.from(xs);
   const u16=x=>bytes(x>>>8,x);
   const u32=x=>bytes(x>>>24,x>>>16,x>>>8,x);
@@ -76,7 +76,7 @@ function createMovieMux({width,height,fps,rate,samples}) {
     }
     const tkhd=full('tkhd',7,zeros(8),u32(id),u32(0),u32(samples),zeros(12),
       u16(video?0:256),u16(0),matrix,u32(video?width*65536:0),u32(video?height*65536:0));
-    const edts=box('edts',full('elst',0,u32(1),u32(samples),u32(shift*step),u32(65536)));
+    const edts=box('edts',full('elst',0,u32(1),u32(samples),u32(video?shift*step:priming),u32(65536)));
     const mdhd=full('mdhd',0,zeros(8),u32(video?90000:rate),u32(count*step),u16(0x55c4),u16(0));
     const hdlr=full('hdlr',0,u32(0),ascii(video?'vide':'soun'),zeros(12),ascii(video?'Phonalyze Video':'Phonalyze Audio'),bytes(0));
     const dinf=box('dinf',full('dref',0,u32(1),full('url ',1)));

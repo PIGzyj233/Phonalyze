@@ -8,6 +8,7 @@
 /.idea/
 /.vscode/
 *.dll
+*.dylib
 *.onnx
 *.pdb
 *.wav
@@ -19,6 +20,8 @@
 *.srt
 *.zip
 *.exe
+*.dmg
+*.app/
 .env*
 *.key
 *.pem

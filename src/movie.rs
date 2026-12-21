@@ -9,6 +9,8 @@ use std::{
 
 static ACTIVE: Mutex<Option<Movie>> = Mutex::new(None);
 static LAST_EXPORT: Mutex<Option<PathBuf>> = Mutex::new(None);
+#[cfg(target_os = "macos")]
+static AAC: Mutex<Option<(u64, crate::aac::MacAacEncoder)>> = Mutex::new(None);
 const MAX_CHUNK: usize = 16 * 1024 * 1024;
 
 struct Movie {
@@ -126,6 +128,75 @@ impl Movie {
 
 pub fn shutdown() {
     ACTIVE.lock().unwrap().take();
+    #[cfg(target_os = "macos")]
+    AAC.lock().unwrap().take();
+}
+
+#[cfg(target_os = "macos")]
+fn clear_aac(id: u64) {
+    let mut slot = AAC.lock().unwrap();
+    if slot.as_ref().map(|(job_id, _)| *job_id) == Some(id) {
+        slot.take();
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub fn aac_request(
+    id: u64,
+    command: &str,
+    n: usize,
+    data: &[u8],
+) -> Result<(&'static str, Vec<u8>), String> {
+    if id == 0 {
+        return Err("无效的视频任务".into());
+    }
+    let mut slot = AAC.lock().unwrap();
+    match command {
+        "aac-begin" => {
+            if slot.is_some() {
+                return Err("已有音频编码任务运行中".into());
+            }
+            let rate = u32::try_from(n).map_err(|_| "采样率无效")?;
+            let enc = crate::aac::MacAacEncoder::new(rate)?;
+            let meta = serde_json::json!({
+                "description": enc.description(),
+                "priming": enc.priming(),
+            });
+            let body = serde_json::to_vec(&meta).map_err(|e| e.to_string())?;
+            *slot = Some((id, enc));
+            Ok(("application/json", body))
+        }
+        "aac-chunk" => {
+            let Some((job_id, mut enc)) = slot.take() else {
+                return Err("AAC 编码任务已结束".into());
+            };
+            if job_id != id {
+                *slot = Some((job_id, enc));
+                return Err("AAC 编码任务不匹配".into());
+            }
+            let bytes = enc.encode_chunk(n, data)?;
+            *slot = Some((job_id, enc));
+            Ok(("application/octet-stream", bytes))
+        }
+        "aac-flush" => {
+            let Some((job_id, mut enc)) = slot.take() else {
+                return Err("AAC 编码任务已结束".into());
+            };
+            if job_id != id {
+                *slot = Some((job_id, enc));
+                return Err("AAC 编码任务不匹配".into());
+            }
+            let bytes = enc.flush(n)?;
+            Ok(("application/octet-stream", bytes))
+        }
+        "aac-cancel" => {
+            if slot.as_ref().map(|(job_id, _)| *job_id) == Some(id) {
+                slot.take();
+            }
+            Ok(("text/plain; charset=utf-8", b"ok".to_vec()))
+        }
+        _ => Err("无效的音频编码操作".into()),
+    }
 }
 
 // Only open the folder selected on the Rust side by a completed export.
@@ -143,81 +214,7 @@ pub fn show_folder() -> Result<(), String> {
     if cfg!(feature = "smoke") {
         return Ok(());
     }
-    reveal_export(&path, folder)
-        .map_err(|hr| format!("无法打开视频目录（0x{hr:08X}），请点击「复制路径」手动定位"))
-}
-
-// Run on a fresh STA thread, outside the WebView callback. Let the Windows
-// shell handle navigation without starting explorer.exe as an app child.
-fn reveal_export(path: &std::path::Path, folder: &std::path::Path) -> Result<(), i32> {
-    use std::{ffi::c_void, os::windows::ffi::OsStrExt, ptr::null_mut};
-    #[link(name = "ole32")]
-    extern "system" {
-        fn CoInitializeEx(reserved: *mut c_void, flags: u32) -> i32;
-        fn CoUninitialize();
-        fn CoTaskMemFree(ptr: *mut c_void);
-    }
-    #[link(name = "shell32")]
-    extern "system" {
-        fn SHParseDisplayName(
-            name: *const u16,
-            ctx: *mut c_void,
-            item: *mut *mut c_void,
-            attrs: u32,
-            out: *mut u32,
-        ) -> i32;
-        fn SHOpenFolderAndSelectItems(
-            item: *const c_void,
-            count: u32,
-            children: *const *const c_void,
-            flags: u32,
-        ) -> i32;
-        fn ShellExecuteW(
-            hwnd: *mut c_void,
-            verb: *const u16,
-            file: *const u16,
-            args: *const u16,
-            cwd: *const u16,
-            show: i32,
-        ) -> isize;
-    }
-    let wide = |p: &std::path::Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<_>>();
-    let file = wide(path);
-    let dir = wide(folder);
-    // SAFETY: buffers stay alive through each synchronous call. Release the
-    // shell PIDL and balance both S_OK and S_FALSE on this same thread.
-    unsafe {
-        let init = CoInitializeEx(null_mut(), 2 /* COINIT_APARTMENTTHREADED */);
-        if init < 0 {
-            return Err(init);
-        }
-        let mut item = null_mut();
-        let mut hr = SHParseDisplayName(file.as_ptr(), null_mut(), &mut item, 0, null_mut());
-        if hr >= 0 {
-            // With zero children the absolute PIDL identifies the file to select.
-            hr = SHOpenFolderAndSelectItems(item, 0, std::ptr::null(), 0);
-            CoTaskMemFree(item);
-        }
-        // The video may have been renamed or moved after export.
-        if hr < 0
-            && ShellExecuteW(
-                null_mut(),
-                std::ptr::null(),
-                dir.as_ptr(),
-                std::ptr::null(),
-                std::ptr::null(),
-                1,
-            ) > 32
-        {
-            hr = 0;
-        }
-        CoUninitialize();
-        if hr < 0 {
-            Err(hr)
-        } else {
-            Ok(())
-        }
-    }
+    crate::platform::reveal_export(&path, folder)
 }
 
 pub fn request(
@@ -253,6 +250,10 @@ pub fn request(
         return Err(format!("没有可写的导出目录。{}", errors.join("、")));
     }
     if active.as_ref().map(|job| job.id) != Some(id) {
+        #[cfg(target_os = "macos")]
+        if command == "cancel" {
+            clear_aac(id);
+        }
         return Err("视频任务已结束".into());
     }
     let mut job = active.take().unwrap();
@@ -262,8 +263,16 @@ pub fn request(
             *active = Some(job);
             Ok(String::new())
         }
-        "finish" => job.finish(n, data),
-        "cancel" => Ok(String::new()),
+        "finish" => {
+            #[cfg(target_os = "macos")]
+            clear_aac(id);
+            job.finish(n, data)
+        }
+        "cancel" => {
+            #[cfg(target_os = "macos")]
+            clear_aac(id);
+            Ok(String::new())
+        }
         _ => Err("无效的视频操作".into()),
     }
 }
@@ -272,11 +281,11 @@ pub fn request(
 mod tests {
     use super::*;
     #[test]
-    #[ignore = "opens Windows Explorer for a local exported video"]
+    #[ignore = "opens native file manager for a local exported video"]
     fn reveal_existing_video() {
         let path = PathBuf::from(std::env::var_os("PHONALYZE_TEST_VIDEO").unwrap());
         assert!(path.is_file());
-        reveal_export(&path, path.parent().unwrap()).unwrap();
+        crate::platform::reveal_export(&path, path.parent().unwrap()).unwrap();
     }
     #[test]
     fn interrupted_and_duplicate_video_exports() {

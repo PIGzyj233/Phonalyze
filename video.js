@@ -30,6 +30,7 @@ function filmProject(song,settings,lyrics,options,preview=false){
 function createVideoExporter({s,lyrics,toast,hideMenus,soundContext,pauseReference}){
   const $=id=>document.getElementById(id),card=$('renderJob');
   const native=!!window.phonalyzeDesktop;
+  const mac=window.phonalyzeDesktop?.platform==='macos'||/Mac/i.test(navigator.platform||'');
   let active=null,renderedPath='';
   function defaults(song,lyric){
     return {title:song.title||song.name,artist:song.artist||'',layout:'wide',size:1080,fps:30,
@@ -60,6 +61,12 @@ function createVideoExporter({s,lyrics,toast,hideMenus,soundContext,pauseReferen
     if(!response.ok)throw Error(result);
     return result;
   }
+  async function aacCommand(job,action,n,data){
+    const response=await fetch('/engine/movie/'+job.id+'/'+action+'/'+n,
+      {method:'POST',headers:{'X-Phonalyze':'1'},body:data});
+    if(!response.ok)throw Error(await response.text());
+    return action==='aac-begin'?response.json():response.arrayBuffer();
+  }
   function status(kind,title,detail){
     card.hidden=false;
     card.dataset.state=kind;
@@ -83,10 +90,11 @@ function createVideoExporter({s,lyrics,toast,hideMenus,soundContext,pauseReferen
     job.closing=true;
     job.worker?.terminate();
     $('filmCancel').disabled=true;
-    if(native && job.started){
+    if(native && (job.started||job.aacStarted)){
       // Wait for an in-flight begin/append before dropping the temporary file.
       await job.pending?.catch(()=>{});
-      await command(job,'cancel',0).catch(()=>{});
+      if(job.started)await command(job,'cancel',0).catch(()=>{});
+      if(job.aacStarted)await command(job,'aac-cancel',0).catch(()=>{});
     }
     active=null;
     if(error)status('error','视频生成失败',error.message||String(error));
@@ -107,7 +115,7 @@ function createVideoExporter({s,lyrics,toast,hideMenus,soundContext,pauseReferen
     catch{
       const range=document.createRange();range.selectNodeContents($('filmDetail'));
       const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);
-      toast('已选中路径，请按 Ctrl+C 复制');
+      toast('已选中路径，请按 '+(mac?'⌘+C':'Ctrl+C')+' 复制');
     }
   };
   async function process(job,message){
@@ -123,7 +131,23 @@ function createVideoExporter({s,lyrics,toast,hideMenus,soundContext,pauseReferen
       $('filmDetail').textContent=job.name+' · '+count+' / '+total+' 帧'+eta;
       return;
     }
-    if(type==='begin'){
+    let reply,transfer=[];
+    if(type==='aac-begin'){
+      job.aacStarted=true;
+      const meta=await (job.pending=aacCommand(job,'aac-begin',data));
+      const desc=new Uint8Array(meta.description);
+      reply={description:desc,priming:meta.priming||0};
+      transfer=[desc.buffer];
+    }else if(type==='aac-chunk'){
+      const buf=await (job.pending=aacCommand(job,'aac-chunk',job.aacSeq++,data));
+      reply=new Uint8Array(buf);
+      transfer=[buf];
+    }else if(type==='aac-flush'){
+      const buf=await (job.pending=aacCommand(job,'aac-flush',job.aacSeq));
+      job.aacStarted=false;
+      reply=new Uint8Array(buf);
+      transfer=[buf];
+    }else if(type==='begin'){
       job.started=true;
       if(native)await (job.pending=command(job,type,data,job.name));
     }else if(type==='append'){
@@ -138,17 +162,19 @@ function createVideoExporter({s,lyrics,toast,hideMenus,soundContext,pauseReferen
       status('done',native?'分析视频已保存':'分析视频已生成',native?renderedPath:job.name+'.mp4');
       return;
     }
-    if(!job.closing)job.worker.postMessage('ack');
+    if(!job.closing)job.worker.postMessage({type:'ack',data:reply},transfer);
   }
   async function start(song,lyric,opts){
     const id=crypto.getRandomValues(new Uint32Array(2));
-    const job={id:(BigInt(id[0])<<32n|BigInt(id[1])).toString(),seq:0,parts:[],time:performance.now(),
+    const job={id:(BigInt(id[0])<<32n|BigInt(id[1])).toString(),seq:0,aacSeq:0,parts:[],time:performance.now(),
       name:(opts.title.trim()||song.name).slice(0,62)+' - 音乐分析'+(opts.layout==='tall'?' 竖屏':'')+(opts.clip?' 片段':'')};
     active=job;
     status('rendering','正在准备分析视频…',job.name);
     $('filmProgress').value=0;
     try{
       const data=filmProject(song,s.prefs,lyric,opts);
+      data.platform=window.phonalyzeDesktop?.platform||'';
+      data.aacFallback=!!window.phonalyzeDesktop?.aacFallback;
       const art=opts.cover?await artwork(song):null;
       // Built-in and previously cached tracks can still be computing key/tempo.
       while((!song.keys||!song.tempoReady)&&performance.now()-job.time<10000&&active===job&&song===s.track)

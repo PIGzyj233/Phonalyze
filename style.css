@@ -2,7 +2,7 @@
   color-scheme:dark;
   --bg:#101116; --card:#18191f; --border:#2c2d36; --line:#34353e;
   --fg:#f2f2f8; --muted:#a0a1b1; --lav:#b59bff; --cyan:#5cead7;
-  --num:"Segoe UI",Arial,sans-serif;
+  --num:"Segoe UI",-apple-system,BlinkMacSystemFont,"SF Pro Display",Arial,sans-serif;
   --inset:clamp(24px,4vw,76px);
 }
 * { box-sizing:border-box }
@@ -10,7 +10,7 @@
 body,h1,h2,h3,p { margin:0 }
 body {
   background:var(--bg); color:var(--fg);
-  font:14px/1.45 "Segoe UI","Microsoft YaHei UI","PingFang SC","Microsoft Yahei",sans-serif;
+  font:14px/1.45 "Segoe UI","Microsoft YaHei UI",-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft Yahei",sans-serif;
   font-variant-numeric:tabular-nums;
   -webkit-font-smoothing:antialiased; user-select:none;
   min-height:100vh; min-height:100dvh; display:flex; flex-direction:column;

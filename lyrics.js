@@ -175,6 +175,7 @@
     const panel = document.createElement('dialog');
     panel.id = 'lyricsPanel';
     panel.setAttribute('aria-labelledby', 'lyTitle');
+    const mac = window.phonalyzeDesktop?.platform === 'macos' || /Mac/i.test(navigator.platform || '');
     panel.innerHTML = `
       <header class="ly-head">
         <div class="ly-name"><h2 id="lyTitle">歌词</h2><div id="lyName"></div></div>
@@ -186,7 +187,7 @@
       </header>
       <div id="lyList" aria-label="点击歌词跳转到对应时间"></div>
       <div id="lyEditor" hidden>
-        <p>粘贴 LRC 或每行一句的纯文本。播放时按 <kbd>Ctrl + Enter</kbd> 标记当前行并移至下一行。</p>
+        <p>粘贴 LRC 或每行一句的纯文本。播放时按 <kbd>${mac ? '⌘ + Enter' : 'Ctrl + Enter'}</kbd> 标记当前行并移至下一行。</p>
         <textarea id="lyText" aria-label="歌词文本" wrap="off" spellcheck="false" placeholder="在这里输入歌词，或导入 LRC、SRT、TXT 文件"></textarea>
         <div class="ly-tools">
           <button class="btn" id="lyMark" title="给光标所在行标记当前时间">标记时间</button>

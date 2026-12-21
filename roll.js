@@ -25,7 +25,7 @@
   }
   function text(c,str,x,y,color,size=12,weight=500) {
     c.fillStyle = color;
-    c.font = weight + ' ' + size + 'px "Segoe UI", Arial, "Microsoft Yahei", sans-serif';
+    c.font = weight + ' ' + size + 'px "Segoe UI", -apple-system, "PingFang SC", Arial, "Microsoft Yahei", sans-serif';
     c.fillText(str,x,y);
   }
   function clip(c,x,y,w,h) {

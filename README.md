@@ -1,6 +1,6 @@
 # Phonalyze · 音高工作台
 
-在 Windows 上听一段歌，看清每个音从哪里起、在哪里滑动、最后落在哪个音高。Phonalyze 把人声分离、音高曲线、同步歌词和片段循环放在同一条时间轴上。进入「视频制作」还可以把分析结果生成横屏或竖屏 MP4。Rust 引擎在本机处理音频，无需注册账号。
+在 Windows 与 macOS（Apple Silicon）上听一段歌，看清每个音从哪里起、在哪里滑动、最后落在哪个音高。Phonalyze 把人声分离、音高曲线、同步歌词和片段循环放在同一条时间轴上。进入「视频制作」还可以把分析结果生成横屏或竖屏 MP4。Rust 引擎在本机处理音频，无需注册账号。
 
 **[下载 Windows x64 安装版](https://github.com/lululu0515/Phonalyze/releases/latest/download/Phonalyze-Setup-x64.exe)**　·　[便携 ZIP](https://github.com/lululu0515/Phonalyze/releases/latest/download/Phonalyze-Windows-x64.zip)　·　[版本说明与校验值](https://github.com/lululu0515/Phonalyze/releases/latest)　·　[AI 人声分离模型（可选，约 67 MB）](https://github.com/lululu0515/Phonalyze/releases/download/v1.0.0/UVR-MDX-NET-Voc_FT.onnx)
 
@@ -10,7 +10,8 @@
 
 ## 第一次打开
 
-1. 在 64 位 Windows 10 或 11 上运行安装程序，或将便携包完整解压到可写目录，双击 `Phonalyze.exe`。程序需要 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。发布文件未做代码签名，可将 `Get-FileHash` 结果与同一版本的 `SHA256SUMS.txt` 对照。
+1. **Windows 10 / 11 (x64)**：运行安装程序，或将便携包完整解压到可写目录，双击 `Phonalyze.exe`。程序需要 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。发布文件未做代码签名，可将 `Get-FileHash` 结果与同一版本的 `SHA256SUMS.txt` 对照。
+   **macOS 14+ (Apple Silicon)**：打开 `Phonalyze-macOS-arm64.dmg`，将 `Phonalyze.app` 拖入「应用程序」文件夹后启动。公开版默认采用未公证的 ad-hoc 签名，首次打开如遇系统拦截，请在「系统设置 → 隐私与安全性」中点击「仍要打开」，或对照 `SHA256SUMS-macOS.txt` 校验 `shasum -a 256`。使用实时测音/跟唱时按提示授予麦克风权限。
 2. 按空格听示例，按 L 显示或隐藏歌词。暂停后将鼠标放到曲线上读出音名、频率和偏差。点击左侧钢琴键试听基准音。切换歌曲后，可从「曲库」选择示例音频，或在帮助中点击「载入示例音频」。
 3. 从顶栏选择分析模式。拖入一首歌，也可以把同名歌词文件一起拖入。支持 WAV、MP3、FLAC、M4A 等音频以及带音轨的 MP4、WebM，实际可解码格式取决于 WebView2 和系统。批量导入时可在「曲库」检查或取消排队任务。
 4. 播放时切换原曲、人声和伴奏。试听切换不会改变分析结果。需要更换分析模式时，请选好模式后重新导入原文件。
@@ -28,7 +29,7 @@
 - **音轨**　默认使用原曲。分离后可选人声或伴奏，画面仍跟随人声音高。预览音量、静音、工作台的倍速、节拍器和跟唱录音都不会写入视频。对峰值过高的音频会统一降低增益，给 AAC 编码预留余量。
 - **保存**　视频在本机后台生成，无需录屏或额外安装 FFmpeg。生成时可切回音高分析，也可以取消任务。请保持程序开启，完成后点击「打开文件夹」或「复制路径」。保存目录与分轨相同，已有文件自动编号。视频设置在当前歌曲打开期间保留，切换页面不会改变原曲播放位置。
 
-编码需要 WebView2 提供 H.264 和 AAC 支持。遇到编码器不可用的提示时，检查 Windows 媒体组件和 WebView2，或改用 720p、30 帧/秒。单个 MP4 需小于 4 GiB，超长录音请分段导出。使用浏览器打开单文件版时，导出受浏览器编码支持和可用内存限制。
+Windows 端编码需要 WebView2 提供 H.264 和 AAC 支持；macOS 14/15 端自动由系统 WebKit 提供 H.264、由本机内置 `AudioToolbox` 提供 AAC 编码（macOS 26+ 优先使用原生 WebCodecs），均无需安装 FFmpeg。遇到编码器不可用的提示时，检查系统媒体组件或改用 720p、30 帧/秒。单个 MP4 需小于 4 GiB，超长录音请分段导出。使用浏览器打开单文件版时，导出受浏览器编码支持和可用内存限制。
 
 ### 节拍器
 
@@ -61,7 +62,7 @@
 
 ### 导出分轨
 
-Windows 便携版先尝试程序旁的 `Exports` 文件夹。安装版以及便携目录不可写时使用 `%USERPROFILE%\Downloads\Phonalyze`，仍无法写入时尝试 `%LOCALAPPDATA%\Phonalyze\Exports`。保存成功后显示实际文件路径。已有同名文件时自动编号。
+macOS 版优先保存在 `~/Downloads/Phonalyze`，不可写时回退至 `~/Library/Application Support/Phonalyze/Exports`。Windows 便携版先尝试程序旁的 `Exports` 文件夹，安装版以及便携目录不可写时使用 `%USERPROFILE%\Downloads\Phonalyze`，仍无法写入时尝试 `%LOCALAPPDATA%\Phonalyze\Exports`。保存成功后显示实际文件路径。已有同名文件时自动编号。
 
 使用「AI 人声分离」或「快速分离」导入后，点击「导出」里的「人声」或「伴奏」保存单轨 WAV。选择「全部分轨」可一次下载包含两个 WAV 的 ZIP。导出使用整首歌的原始时长，试听音量、倍速和循环区间不影响文件。使用原音分析导入的曲目需要先用分离模式重新导入。
 
@@ -93,12 +94,13 @@ Windows 便携版先尝试程序旁的 `Exports` 文件夹。安装版以及便�
     └── UVR-MDX-NET-Voc_FT.onnx   ← 模型放这里
 ```
 
-| 安装方式 | `Phonalyze.exe` 所在目录 | 模型完整路径 |
+| 平台 / 安装方式 | 运行库目录 | 模型完整路径 |
 | --- | --- | --- |
-| 安装版（默认） | `%LOCALAPPDATA%\Programs\Phonalyze` | `%LOCALAPPDATA%\Programs\Phonalyze\models\UVR-MDX-NET-Voc_FT.onnx` |
-| 便携版 | 解压 ZIP 的目录，例如 `D:\Phonalyze` | `D:\Phonalyze\models\UVR-MDX-NET-Voc_FT.onnx` |
+| Windows 安装版（默认） | `%LOCALAPPDATA%\Programs\Phonalyze` | `%LOCALAPPDATA%\Programs\Phonalyze\models\UVR-MDX-NET-Voc_FT.onnx` |
+| Windows 便携版 | 解压 ZIP 的目录，例如 `D:\Phonalyze` | `D:\Phonalyze\models\UVR-MDX-NET-Voc_FT.onnx` |
+| macOS（Apple Silicon） | `Phonalyze.app/Contents/Frameworks` | `~/Library/Application Support/Phonalyze/models/UVR-MDX-NET-Voc_FT.onnx` |
 
-也可以自动安装：在程序目录中打开 PowerShell，运行 `.\Install-Model.ps1`，脚本会下载到 `models` 并校验 SHA-256。程序内首次选择「AI 人声分离」时点击「下载并启用」同样可用，该按钮从 UVR 原始仓库获取权重。
+也可以自动安装：Windows 在程序目录中运行 `.\Install-Model.ps1`，macOS 在终端运行 `./packaging/macos/install-model.sh`，脚本会下载到对应 `models` 目录并校验 SHA-256。程序内首次选择「AI 人声分离」时点击「下载并启用」同样可用。
 
 **第三步：启用并校验**
 
@@ -139,7 +141,7 @@ Get-FileHash .\models\UVR-MDX-NET-Voc_FT.onnx -Algorithm SHA256
 在程序旁新建空文件 `portable.ini` 可使用独立配置。此模式下曲库、设置和歌词保存在同级 `UserData` 文件夹，临时文件保存在 `RuntimeTemp`。请勿分享这两个目录。移走标记并重新启动即可切回系统目录，两个曲库不会自动同步。
 
 - 应用不上传音频、录音或歌词。用户主动选择安装模型时才会向 GitHub 请求模型文件。WebView2 运行时由系统管理。
-- 默认在本机曲库缓存导入文件副本、分析结果和可用的人声轨。桌面端的曲库、歌词、进度和偏好位于 `%LOCALAPPDATA%\Phonalyze\WebView`。带有 `portable.ini` 的便携版使用程序旁的 `UserData` 目录。关闭「导入后保存在本地曲库」后，新导入的单曲和配套歌词仅留在当前会话。曲库中移除歌曲不会删除原始文件。卸载程序会保留用户数据和另行下载的模型。
+- 默认在本机曲库缓存导入文件副本、分析结果和可用的人声轨。Windows 桌面端的曲库、歌词、进度和偏好位于 `%LOCALAPPDATA%\Phonalyze\WebView`（带有 `portable.ini` 的便携版使用程序旁的 `UserData` 目录）；macOS 桌面端由系统 WebKit 持久化于 `~/Library/WebKit/io.github.lululu0515.phonalyze`。关闭「导入后保存在本地曲库」后，新导入的单曲和配套歌词仅留在当前会话。曲库中移除歌曲不会删除原始文件。卸载程序会保留用户数据和另行下载的模型。
 - 每个时刻估计一个主导音高。和声、强混响、居中的乐器和失真可能造成漏检、误检或八度跳变。提取的人声为单声道，伴奏由原声道减去该人声估算。分轨可能有残留和相位伪影。
 - 导入文件会解码到内存。送入 Rust 的 PCM 上限为 512 MiB，长录音建议分段。检测的目标基频约为 58 至 1250 Hz，分析步长 16 ms。低音过滤会影响音域统计和导出，曲线平滑用于显示。
 
@@ -168,13 +170,27 @@ cargo run --release --locked --features smoke --bin Phonalyze
 
 ### 生成发布包
 
+Windows x64：
 ```powershell
 .\packaging\release.ps1
 ```
 
 脚本构建正式版，按需获取并校验 ONNX Runtime 1.23.2 和 NSIS 3.13，生成依赖声明、当前用户安装包、便携 ZIP 和 SHA-256 清单。输出目录为 `dist`。公开包通过文件清单构建，排除本地模型和测试媒体。
 
-- `src/main.rs` 管理 Windows 窗口、WebView2、进度与取消。界面通过进程内协议传输二进制 PCM，无需监听本机端口。
+macOS Apple Silicon（`aarch64-apple-darwin`，需在 macOS 14+ 与 Xcode Command Line Tools、Rust stable、Node.js 22+ 环境下运行）：
+```bash
+node build.cjs
+node --test tests/*.test.cjs
+cargo test --release --locked
+cargo clippy --release --locked --all-targets -- -D warnings
+cargo run --release --locked --features smoke --bin Phonalyze
+./packaging/macos/release.sh
+```
+
+`release.sh` 会自动下载并校验 `onnxruntime-osx-arm64-1.23.2.tgz`，生成 macOS 依赖声明，组装 `dist/Phonalyze.app`，产出 `dist/Phonalyze-macOS-arm64.dmg`、`dist/Phonalyze-macOS-arm64.zip` 及 `dist/SHA256SUMS-macOS.txt`（可通过 `CODESIGN_IDENTITY` 指定开发者证书，默认 ad-hoc 签名）。
+
+- `src/main.rs` 与 `src/platform.rs` 管理 Windows / macOS 窗口、WebView2 / WKWebView、原生菜单栏、进度与取消。界面通过进程内协议分块传输二进制 PCM，无需监听本机端口。
+- `src/aac.rs` 封装 macOS 系统 `AudioToolbox` AAC-LC 兜底编码与 ESDS 配置提取，保证 macOS 14/15 无 FFmpeg 导出音画同步的 MP4。
 - `src/pitch.rs` 进行并行频谱分析、谐波候选选择和跨帧跟踪。`src/separate.rs` 与 `src/mdx.rs` 分别处理快速分离和 ONNX 推理。
 - `src/chroma.rs` 提取原曲音级特征，`tonality.js` 估算调性变化，`duet.js` 处理双轨对齐、跟唱和试听。
 - `roll.js`、`spectrogram.js` 和 `insights.js` 负责音高图、分块频谱和音域统计。`studio.js` 管理任务与曲库，`lyrics.js` 管理歌词。

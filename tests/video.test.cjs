@@ -142,6 +142,18 @@ test('B-frames use composition offsets and an edit to preserve original timestam
   assert.deepEqual(ints(child(video,'edts','elst')),[0,1,4410,3000,65536]);
   assert.deepEqual(ints(child(video,'mdia','minf','stbl','ctts')),[0,3,1,3000,1,6000,1,0]);
 });
+test('AAC priming delay extends packet count and trims leading silence via elst',()=>{
+  const m=mux({...settings,priming:2112});
+  assert.deepEqual([m.frames,m.packets],[3,7]);
+  for(let i=0;i<m.packets;i++){
+    if(i<m.frames)m.add(true,{type:i?'delta':'key',timestamp:Math.round(i*1e6/30),byteLength:7},{description:Uint8Array.of(1,100,0,42)});
+    m.add(false,{byteLength:4},{description:Uint8Array.of(18,16)});
+  }
+  const header=Buffer.from(m.finish());
+  const [,sound]=boxes(child(header.subarray(0,-8),'moov')).filter(b=>b.type==='trak').map(b=>b.body);
+  assert.deepEqual(ints(child(sound,'mdia','minf','stbl','stts')),[0,1,7,1024]);
+  assert.deepEqual(ints(child(sound,'edts','elst')),[0,1,4410,2112,65536]);
+});
 test('mux rejects incomplete, duplicate or out-of-range frames and excessive files',()=>{
   for(const order of [[0],[0,2,2],[0,1,3]])assert.throws(()=>fake(order).finish(),/帧数/);
   assert.throws(()=>mux(settings).finish(),/编码信息/);

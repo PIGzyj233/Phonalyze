@@ -504,11 +504,25 @@
     tip.style.top=(p.y>tip.offsetHeight+12?p.y-tip.offsetHeight-9:p.y+19)+'px';
   };
   plot.onpointerleave=()=>$('tip').hidden=true;
+  let wheelZoom=0;
   plot.addEventListener('wheel',e=>{
     if(e.ctrlKey || e.metaKey || drag) return;
     e.preventDefault();
-    if(Math.abs(e.deltaX)>Math.abs(e.deltaY)) seek(s.t+e.deltaX/s.camera.px);
-    else if(!s.overview || e.deltaY<0) zoom(s.overview?s.zoom:s.zoom-Math.sign(e.deltaY)*5);
+    if(Math.abs(e.deltaX)>Math.abs(e.deltaY)) {
+      wheelZoom=0;
+      seek(s.t+e.deltaX/s.camera.px);
+    } else if(!s.overview || e.deltaY<0) {
+      if(e.deltaMode===0 && Math.abs(e.deltaY)<40){
+        wheelZoom+=e.deltaY;
+        if(Math.abs(wheelZoom)<24) return;
+        const steps=Math.trunc(wheelZoom/24);
+        wheelZoom-=steps*24;
+        zoom(s.overview?s.zoom:s.zoom-steps*4);
+      } else {
+        wheelZoom=0;
+        zoom(s.overview?s.zoom:s.zoom-Math.sign(e.deltaY)*5);
+      }
+    }
   },{passive:false});
 // The detector has no external state, so it can run in a Blob worker on
   // both localhost and file://, without fetching an external worker script.
@@ -574,13 +588,42 @@
   async function download(blob,ext,name=s.track.name) {
     if(window.phonalyzeDesktop){
       toast('正在保存…');
+      const filename=name+'.'+ext;
+      const chunkBytes=4*1024*1024;
+      let id=0;
       try {
-        const response=await fetch('/engine/export',{method:'POST',headers:{'X-Phonalyze':'1'},
-          body:new Blob([name+'.'+ext,new Uint8Array(1),blob])});
-        const path=await response.text();
-        if(!response.ok)throw Error(path);
+        let path;
+        if(blob.size<=chunkBytes){
+          const head=new TextEncoder().encode(filename);
+          const payload=new Uint8Array(await blob.arrayBuffer());
+          const body=new Uint8Array(head.length+1+payload.length);
+          body.set(head,0);
+          body.set(payload,head.length+1);
+          const response=await fetch('/engine/export',{method:'POST',headers:{'X-Phonalyze':'1'},body});
+          path=await response.text();
+          if(!response.ok)throw Error(path);
+        } else {
+          id=crypto.getRandomValues(new Uint32Array(1))[0]||1;
+          const send=async (cmd,n,body)=>{
+            const res=await fetch('/engine/export/'+id+'/'+cmd+'/'+n,{method:'POST',headers:{'X-Phonalyze':'1'},body});
+            const text=await res.text();
+            if(!res.ok)throw Error(text);
+            return text;
+          };
+          await send('begin',0,new TextEncoder().encode(filename));
+          let seq=0;
+          for(let off=0;off<blob.size;off+=chunkBytes){
+            const part=new Uint8Array(await blob.slice(off,off+chunkBytes).arrayBuffer());
+            await send('append',seq++,part);
+          }
+          path=await send('finish',seq);
+          id=0;
+        }
         toast('已保存至 '+path,5500);
-      }catch(error){toast('保存失败 · '+error.message,5500)}
+      }catch(error){
+        if(id) fetch('/engine/export/'+id+'/cancel/0',{method:'POST',headers:{'X-Phonalyze':'1'}}).catch(()=>{});
+        toast('保存失败 · '+error.message,5500);
+      }
       return;
     }
     const a=document.createElement('a');
@@ -759,9 +802,13 @@
         $('spectrum').setAttribute('aria-checked',false);
         describe();render();dialog.close();
       } catch(e) {
-        if(dialog.open && $('yesMic')===button) message('未能开启麦克风',e.name==='NotAllowedError'?
-          '麦克风权限未开启。请在浏览器的网站权限中允许麦克风，然后重试。':
-          '请检查录音设备是否可用，并使用支持麦克风的浏览器，通过本机页面或 HTTPS 打开。');
+        if(dialog.open && $('yesMic')===button) {
+          const mac=window.phonalyzeDesktop?.platform==='macos';
+          message('未能开启麦克风',e.name==='NotAllowedError'?
+            (mac?'麦克风权限未开启。请在「系统设置 → 隐私与安全性 → 麦克风」中允许 Phonalyze，然后重试。':
+              '麦克风权限未开启。请在系统或浏览器的网站权限中允许麦克风，然后重试。'):
+            '请检查录音设备是否可用，并确认当前环境支持麦克风访问。');
+        }
       }
     };
   };

@@ -28,13 +28,17 @@
     if (ctx.audioWorklet && globalThis.AudioWorkletNode) {
       try {
         if (!installed.has(ctx)) {
-          const url = URL.createObjectURL(new Blob([processor], { type: 'text/javascript' }));
-          try {
-            await ctx.audioWorklet.addModule(url);
-            installed.add(ctx);
-          } finally {
-            URL.revokeObjectURL(url);
+          if (globalThis.phonalyzeDesktop) {
+            await ctx.audioWorklet.addModule('/engine/worklet.js');
+          } else {
+            const url = URL.createObjectURL(new Blob([processor], { type: 'text/javascript' }));
+            try {
+              await ctx.audioWorklet.addModule(url);
+            } finally {
+              URL.revokeObjectURL(url);
+            }
           }
+          installed.add(ctx);
         }
         return new AudioWorkletNode(ctx, 'phonalyze-pcm', {
           channelCount: 1, channelCountMode: 'explicit', processorOptions: { size }

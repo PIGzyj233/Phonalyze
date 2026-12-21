@@ -33,21 +33,27 @@ function movieAudio({sampleRate,start,end,mix,vocal,source,stereo}){
 // A deterministic offline export. Render one video frame per output time and
 // feed the AAC encoder complete 1024-sample packets on the same audio clock.
 async function encodeMovie(project,sink,progress){
-  const {width,height,fps,start}=project;
+  const {width,height,fps,start,platform,aacFallback}=project;
+  const mac=platform==='macos';
   const {rate,samples,packet}=movieAudio(project);
-  const mux=createMovieMux({width,height,fps,rate,samples});
   const audioConfig={codec:'mp4a.40.2',sampleRate:rate,numberOfChannels:2,bitrate:192000,aac:{format:'aac'}};
   const bitrate=Math.round((height*width/2073600)*(fps===60?15:10)*1e6);
   let videoConfig;
-  if(typeof VideoEncoder==='undefined'||typeof AudioEncoder==='undefined'||typeof OffscreenCanvas==='undefined')
-    throw Error('当前环境缺少离线编码支持，请更新 WebView2 或使用新版 Edge / Chrome');
+  if(typeof VideoEncoder==='undefined'||typeof OffscreenCanvas==='undefined')
+    throw Error(mac?'当前系统缺少视频离线编码支持，请确认系统为 macOS 14 或更高版本':
+      '当前环境缺少离线编码支持，请更新 WebView2 或使用新版 Edge / Chrome');
   for(const codec of ['avc1.64002a','avc1.4d002a','avc1.42002a']){
     const config={codec,width,height,framerate:fps,bitrate,latencyMode:'quality',avc:{format:'avc'}};
     if((await VideoEncoder.isConfigSupported(config)).supported){videoConfig=config;break}
   }
-  if(!videoConfig)throw Error('当前设备不支持此 H.264 规格，请尝试 720p、30 帧或更新 WebView2');
-  if(!(await AudioEncoder.isConfigSupported(audioConfig)).supported)
-    throw Error('系统未提供 AAC 编码器，请检查 Windows 媒体组件并更新 WebView2');
+  if(!videoConfig)throw Error(mac?'当前设备不支持此 H.264 规格，请尝试 720p、30 帧':
+    '当前设备不支持此 H.264 规格，请尝试 720p、30 帧或更新 WebView2');
+  const webAudio=typeof AudioEncoder!=='undefined'&&(await AudioEncoder.isConfigSupported(audioConfig)).supported;
+  if(!webAudio&&!aacFallback)
+    throw Error(mac?'当前系统未提供 WebCodecs AAC 编码器，请使用 macOS 桌面版 Phonalyze':
+      '系统未提供 AAC 编码器，请检查 Windows 媒体组件并更新 WebView2');
+  const nativeAac=webAudio?null:await sink('aac-begin',rate);
+  const mux=createMovieMux({width,height,fps,rate,samples,priming:nativeAac?.priming||0});
   const canvas=new OffscreenCanvas(width,height);
   const draw=createVideoScene(canvas,project,project.art);
   let parts=[],size=0,error,videoCount=0;
@@ -63,6 +69,16 @@ async function encodeMovie(project,sink,progress){
       }catch(e){fail(e)}
     };
   }
+  function consumeNativeAac(packed){
+    if(!packed?.byteLength)return;
+    const view=new DataView(packed.buffer,packed.byteOffset,packed.byteLength);
+    for(let off=0;off<packed.byteLength;){
+      const len=view.getUint32(off,true);off+=4;
+      const chunk=packed.subarray(off,off+len);off+=len;
+      mux.add(false,{byteLength:len},{description:nativeAac.description});
+      parts.push(chunk);size+=len;
+    }
+  }
   async function write(){
     if(!size)return;
     const data=new Uint8Array(size);
@@ -72,7 +88,7 @@ async function encodeMovie(project,sink,progress){
     await sink('append',data);
   }
   const video=new VideoEncoder({output:output(true),error:fail});
-  const audio=new AudioEncoder({output:output(false),error:fail});
+  const audio=webAudio?new AudioEncoder({output:output(false),error:fail}):null;
   // Waiting for dequeue rather than a display refresh also works minimized.
   async function space(encoder,max){
     while(encoder.encodeQueueSize>max && !error){
@@ -84,19 +100,39 @@ async function encodeMovie(project,sink,progress){
     }
     if(error)throw error;
   }
+  // Batch stereo f32 frames (~0.75 s) per AudioToolbox IPC call when using macOS AAC fallback.
+  const aacBatchCap=32768;
+  let aacBatch=nativeAac?new Float32Array(aacBatchCap*2):null,aacFill=0;
+  async function sendAacBatch(){
+    if(!aacFill)return;
+    const slice=new Uint8Array(aacBatch.buffer,0,aacFill*8).slice();
+    aacFill=0;
+    consumeNativeAac(await sink('aac-chunk',slice));
+  }
   try{
-    video.configure(videoConfig);audio.configure(audioConfig);
+    video.configure(videoConfig);
+    if(audio)audio.configure(audioConfig);
     await sink('begin',mux.reserve);
     let pcm=0,last=-Infinity;
     for(let i=0;i<mux.frames;i++){
       await space(video,6);
       if(size>1024*1024)await write();
       while(pcm<samples && pcm<(i+1)*rate/fps){
-        await space(audio,12);
         const data=packet(pcm);
-        const block=new AudioData({format:'f32-planar',sampleRate:rate,numberOfFrames:1024,numberOfChannels:2,
-          timestamp:Math.round(pcm*1e6/rate),data,transfer:[data.buffer]});
-        try{audio.encode(block)}finally{block.close()}
+        if(audio){
+          await space(audio,12);
+          const block=new AudioData({format:'f32-planar',sampleRate:rate,numberOfFrames:1024,numberOfChannels:2,
+            timestamp:Math.round(pcm*1e6/rate),data,transfer:[data.buffer]});
+          try{audio.encode(block)}finally{block.close()}
+        }else{
+          const count=Math.min(1024,samples-pcm);
+          for(let j=0;j<count;j++){
+            aacBatch[aacFill*2]=data[j];
+            aacBatch[aacFill*2+1]=data[1024+j];
+            aacFill++;
+            if(aacFill===aacBatchCap)await sendAacBatch();
+          }
+        }
         pcm+=1024;
       }
       const us=Math.round(i*1e6/fps);
@@ -107,7 +143,12 @@ async function encodeMovie(project,sink,progress){
         last=performance.now();progress(videoCount,mux.frames);
       }
     }
-    await Promise.all([audio.flush(),video.flush()]);
+    if(audio)await Promise.all([audio.flush(),video.flush()]);
+    else{
+      await sendAacBatch();
+      const [tail]=await Promise.all([sink('aac-flush',new Uint8Array(0)),video.flush()]);
+      consumeNativeAac(tail);
+    }
     if(error)throw error;
     await write();
     const header=mux.finish();
@@ -116,7 +157,7 @@ async function encodeMovie(project,sink,progress){
   }catch(e){throw error||e}
   finally{
     if(video.state!=='closed')video.close();
-    if(audio.state!=='closed')audio.close();
+    if(audio&&audio.state!=='closed')audio.close();
     project.art?.close();
   }
 }
@@ -126,11 +167,13 @@ function runMovieWorker(){
   function sink(type,data){
     return new Promise(resolve=>{
       ack=resolve;
-      postMessage({type,data},data.buffer?[data.buffer]:[]);
+      const transfer=data?.buffer?[data.buffer]:[];
+      postMessage({type,data},transfer);
     });
   }
   onmessage=async e=>{
     if(e.data==='ack'){ack?.();ack=null;return}
+    if(e.data?.type==='ack'){ack?.(e.data.data);ack=null;return}
     try{
       await encodeMovie(e.data,sink,(count,total)=>postMessage({type:'progress',count,total}));
     }catch(err){

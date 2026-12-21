@@ -22,7 +22,7 @@
 #jobProgress { width:18%; flex:none }
 .transport-left,#stems { display:flex; align-items:center }
 .transport-left { gap:clamp(12px,1.8vw,32px) }
-.time { font-family:Consolas,monospace; flex:none }
+.time { font-family:Consolas,"SF Mono",Menlo,monospace; flex:none }
 #now,#end { display:inline-block; width:8ch; flex:none }
 #stems { flex:none }
 #stems button { min-width:4em; font-weight:500 }

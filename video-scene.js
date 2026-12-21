@@ -31,7 +31,7 @@ function createVideoScene(canvas,project,art,cache={}){
   function clip(x,y,w,h,r=0){c.save();curve(x,y,w,h,r);c.clip()}
   function text(str,x,y,size,color=white,weight=600,align='left',limit=Infinity,mono=false){
     c.textAlign=align;c.textBaseline='middle';c.fillStyle=color;
-    c.font=weight+' '+size+'px '+(mono?'Consolas, ':'')+'"Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif';
+    c.font=weight+' '+size+'px '+(mono?'Consolas,"SF Mono",Menlo,':'')+'"Segoe UI","Microsoft YaHei UI","Microsoft YaHei",-apple-system,"PingFang SC","Hiragino Sans GB",sans-serif';
     if(isFinite(limit))c.fillText(str,x,y,limit);
     else c.fillText(str,x,y);
   }
@@ -399,7 +399,7 @@ function createVideoScene(canvas,project,art,cache={}){
     const fontSize=portrait?52:48;
     const limit=W-(portrait?124:228);
     const size=clamp(Math.floor(limit/Math.max(1,Array.from(caption).reduce((n,ch)=>n+(/[^\x00-\x7f]/.test(ch)?1:.57),0))),portrait?28:31,fontSize);
-    c.font='650 '+size+'px "Segoe UI","Microsoft YaHei UI",sans-serif';
+    c.font='650 '+size+'px "Segoe UI","Microsoft YaHei UI",-apple-system,"PingFang SC","Hiragino Sans GB",sans-serif';
     const long=c.measureText(caption).width>limit;
     const parts=[];
     if(long){
@@ -424,7 +424,7 @@ function createVideoScene(canvas,project,art,cache={}){
       // Enhanced LRC already supplies the syllable boundaries.
       let sung='';
       for(const word of cue.words)if(word.start<=ms)sung+=word.text;
-      c.font='650 '+size+'px "Segoe UI","Microsoft YaHei UI",sans-serif';
+      c.font='650 '+size+'px "Segoe UI","Microsoft YaHei UI",-apple-system,"PingFang SC","Hiragino Sans GB",sans-serif';
       const left=(W-c.measureText(caption).width)/2;
       clip(left,cy-size,c.measureText(sung).width,size*2);
       text(caption,W/2,cy,size,mint,650,'center',limit);c.restore();

@@ -11,7 +11,7 @@
   color-scheme:dark;
   --bg:#101116; --card:#18191f; --border:#2c2d36; --line:#34353e;
   --fg:#f2f2f8; --muted:#a0a1b1; --lav:#b59bff; --cyan:#5cead7;
-  --num:"Segoe UI",Arial,sans-serif;
+  --num:"Segoe UI",-apple-system,BlinkMacSystemFont,"SF Pro Display",Arial,sans-serif;
   --inset:clamp(24px,4vw,76px);
 }
 * { box-sizing:border-box }
@@ -19,7 +19,7 @@
 body,h1,h2,h3,p { margin:0 }
 body {
   background:var(--bg); color:var(--fg);
-  font:14px/1.45 "Segoe UI","Microsoft YaHei UI","PingFang SC","Microsoft Yahei",sans-serif;
+  font:14px/1.45 "Segoe UI","Microsoft YaHei UI",-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft Yahei",sans-serif;
   font-variant-numeric:tabular-nums;
   -webkit-font-smoothing:antialiased; user-select:none;
   min-height:100vh; min-height:100dvh; display:flex; flex-direction:column;
@@ -370,7 +370,7 @@ body.listening #lyricStrip,body.listening #lyrics { display:none }
 #lyEditor { flex:1; min-height:235px; display:flex; flex-direction:column; padding:0 22px 16px; gap:12px }
 #lyEditor p { margin:12px 0 0 }
 #lyText {
-  flex:1; width:100%; min-height:86px; resize:none; user-select:text; font:15px/28px "Segoe UI","Microsoft YaHei UI",sans-serif;
+  flex:1; width:100%; min-height:86px; resize:none; user-select:text; font:15px/28px "Segoe UI","Microsoft YaHei UI",-apple-system,"PingFang SC",sans-serif;
   background:#121319; color:var(--fg); border-radius:10px; padding:12px 14px; border:1px solid var(--line);
 }
 #lyText:focus { outline:none; border-color:var(--lav) }
@@ -436,7 +436,7 @@ body.listening #lyricStrip,body.listening #lyrics { display:none }
 #jobProgress { width:18%; flex:none }
 .transport-left,#stems { display:flex; align-items:center }
 .transport-left { gap:clamp(12px,1.8vw,32px) }
-.time { font-family:Consolas,monospace; flex:none }
+.time { font-family:Consolas,"SF Mono",Menlo,monospace; flex:none }
 #now,#end { display:inline-block; width:8ch; flex:none }
 #stems { flex:none }
 #stems button { min-width:4em; font-weight:500 }
@@ -1478,7 +1478,7 @@ body.film-expanded .film-stage { background:black; padding:0 }
     <p>可批量导入音频和带音轨的 MP4、WebM。只在本机分析。默认将导入文件和结果保存在本地曲库，可在设置中关闭，录音需自行导出保存。删除曲库记录不会删除原文件。</p>
     <p>桌面版可在顶部选择分离模式。切换试听音轨不改变音高图的分析来源。和声、伴奏和混响仍可能干扰判断。</p>
     <p>在「视频制作」中预览成片，切换横竖屏、音轨和字幕，点击「一键生成视频」保存 MP4。按空格播放预览，I 和 O 设置片段起点和终点，F 放大，Esc 返回。也可从「导出」直接生成默认的全曲横屏视频。</p>
-    <p>分离后点「导出」可分别保存人声、伴奏 WAV，或选择「全部分轨」打包为 ZIP。便携版优先保存在程序旁的 Exports 文件夹，安装版优先保存在 Downloads\Phonalyze。目录不可写时会自动换用备用目录，请查看保存提示中的完整路径。</p>
+    <p>分离后点「导出」可分别保存人声、伴奏 WAV，或选择「全部分轨」打包为 ZIP。macOS 默认保存在 ~/Downloads/Phonalyze；Windows 便携版优先保存在程序旁的 Exports 文件夹，安装版优先保存在 Downloads\Phonalyze。目录不可写时会自动换用备用目录，请查看保存提示中的完整路径。</p>
     <p>导入 MP3 时自动读取内嵌封面和歌词。无时间戳的歌词可点击「词」查看、标记时间。</p>
     <h3>同步歌词</h3>
     <p>按 L 或点击「词」显示或隐藏歌词，点击歌词栏可编辑时间、逐句跳转。可单独导入 LRC、SRT、TXT，也可与同名歌曲一起拖入。未存入曲库的录音和歌曲请在切换前导出歌词。</p>
@@ -2109,13 +2109,17 @@ initPitchEngine();
     if (ctx.audioWorklet && globalThis.AudioWorkletNode) {
       try {
         if (!installed.has(ctx)) {
-          const url = URL.createObjectURL(new Blob([processor], { type: 'text/javascript' }));
-          try {
-            await ctx.audioWorklet.addModule(url);
-            installed.add(ctx);
-          } finally {
-            URL.revokeObjectURL(url);
+          if (globalThis.phonalyzeDesktop) {
+            await ctx.audioWorklet.addModule('/engine/worklet.js');
+          } else {
+            const url = URL.createObjectURL(new Blob([processor], { type: 'text/javascript' }));
+            try {
+              await ctx.audioWorklet.addModule(url);
+            } finally {
+              URL.revokeObjectURL(url);
+            }
           }
+          installed.add(ctx);
         }
         return new AudioWorkletNode(ctx, 'phonalyze-pcm', {
           channelCount: 1, channelCountMode: 'explicit', processorOptions: { size }
@@ -2655,7 +2659,7 @@ initMusic();
   }
   function text(c,str,x,y,color,size=12,weight=500) {
     c.fillStyle = color;
-    c.font = weight + ' ' + size + 'px "Segoe UI", Arial, "Microsoft Yahei", sans-serif';
+    c.font = weight + ' ' + size + 'px "Segoe UI", -apple-system, "PingFang SC", Arial, "Microsoft Yahei", sans-serif';
     c.fillText(str,x,y);
   }
   function clip(c,x,y,w,h) {
@@ -3199,6 +3203,7 @@ initMusic();
     const panel = document.createElement('dialog');
     panel.id = 'lyricsPanel';
     panel.setAttribute('aria-labelledby', 'lyTitle');
+    const mac = window.phonalyzeDesktop?.platform === 'macos' || /Mac/i.test(navigator.platform || '');
     panel.innerHTML = `
       <header class="ly-head">
         <div class="ly-name"><h2 id="lyTitle">歌词</h2><div id="lyName"></div></div>
@@ -3210,7 +3215,7 @@ initMusic();
       </header>
       <div id="lyList" aria-label="点击歌词跳转到对应时间"></div>
       <div id="lyEditor" hidden>
-        <p>粘贴 LRC 或每行一句的纯文本。播放时按 <kbd>Ctrl + Enter</kbd> 标记当前行并移至下一行。</p>
+        <p>粘贴 LRC 或每行一句的纯文本。播放时按 <kbd>${mac ? '⌘ + Enter' : 'Ctrl + Enter'}</kbd> 标记当前行并移至下一行。</p>
         <textarea id="lyText" aria-label="歌词文本" wrap="off" spellcheck="false" placeholder="在这里输入歌词，或导入 LRC、SRT、TXT 文件"></textarea>
         <div class="ly-tools">
           <button class="btn" id="lyMark" title="给光标所在行标记当前时间">标记时间</button>
@@ -3794,7 +3799,8 @@ initMusic();
         const ctx=canvas.getContext('2d');
         ctx.imageSmoothingQuality='high';
         ctx.drawImage(bitmap,(bitmap.width-side)/2,(bitmap.height-side)/2,side,side,0,0,canvas.width,canvas.height);
-        return canvas.toDataURL('image/webp',.91);
+        const webp=canvas.toDataURL('image/webp',.91);
+        return webp.startsWith('data:image/webp')?webp:canvas.toDataURL('image/jpeg',.9);
       }
       return {cover:square(480),thumb:square(80)};
     } catch {return {}} finally {bitmap?.close()}
@@ -3820,8 +3826,8 @@ initMusic();
     const channels=method!=='dry' && data.buffer?.numberOfChannels===2?2:1;
     const parts=channels===2?[data.buffer.getChannelData(0),data.buffer.getChannelData(1)]:[data.samples];
     if(method==='stem')parts.push(data.voice);
-    const bytes=new Blob(parts,{type:'application/octet-stream'});
-    if(bytes.size>512*1024*1024) throw new Error('解码后音频超过 512 MB，请分段导入');
+    const totalBytes=parts.reduce((sum,arr)=>sum+arr.byteLength,0);
+    if(totalBytes>512*1024*1024) throw new Error('解码后音频超过 512 MB，请分段导入');
     const request=(cmd,params={})=>fetch('/engine/'+cmd,{headers:{'X-Phonalyze':'1'},...params});
     const cancel=()=>request('cancel/'+token,{method:'POST'}).catch(()=>{});
     signal.addEventListener('abort',cancel,{once:true});
@@ -3836,8 +3842,28 @@ initMusic();
       } catch { /* the result request carries errors */ }
       finally { pending=false; }
     },220);
+    let started=false,ran=false;
     try {
-      const response=await request(['analyze',token,method,data.sampleRate,channels].join('/'),{method:'POST',body:bytes});
+      // Stream Uint8Array chunks instead of a single Blob POST to stay safe on
+      // macOS WKURLSchemeHandler and avoid large single-message IPC spikes.
+      const begin=await request(['analyze-begin',token,method,data.sampleRate,channels,totalBytes].join('/'),{method:'POST'});
+      signal.throwIfAborted();
+      if(!begin.ok) throw new Error(await begin.text());
+      started=true;
+      const chunkBytes=4*1024*1024;
+      let seq=0;
+      for(const plane of parts){
+        for(let off=0;off<plane.byteLength;off+=chunkBytes){
+          signal.throwIfAborted();
+          const len=Math.min(chunkBytes,plane.byteLength-off);
+          const slice=new Uint8Array(plane.buffer,plane.byteOffset+off,len).slice();
+          const up=await request(['analyze-append',token,seq++].join('/'),{method:'POST',body:slice});
+          signal.throwIfAborted();
+          if(!up.ok) throw new Error(await up.text());
+        }
+      }
+      ran=true;
+      const response=await request(['analyze-run',token].join('/'),{method:'POST'});
       signal.throwIfAborted();
       if(!response.ok) throw new Error(await response.text());
       const body=await response.arrayBuffer();
@@ -3845,6 +3871,7 @@ initMusic();
       if(result.voice && result.voice.length!==data.samples.length) throw new Error('分轨长度与原音不一致');
       return result;
     } finally {
+      if(started && !ran) cancel();
       finished=true; clearInterval(timer); signal.removeEventListener('abort',cancel);
     }
   }
@@ -3931,7 +3958,8 @@ initMusic();
       try{localStorage.setItem(storeKey,id)}catch{}
     }
     function offerDownload(){
-      showDialog('安装 AI 人声分离模型','<p>从 GitHub 的 TRvlvr/model_repo 下载约 67 MB 的 UVR-MDX-NET-Voc_FT 模型。应用会校验文件完整性，保存在程序的 models 文件夹中。下载后可离线使用，音频不会上传。</p><p>请遵守模型发布者的使用条款。也可关闭此窗口，继续使用快速分离。</p><div class="dialog-buttons"><button class="btn primary" id="getModel">下载并启用</button></div>');
+      const modelDest=native?.platform==='macos'?'应用数据目录（~/Library/Application Support/Phonalyze/models）':'程序的 models 文件夹';
+      showDialog('安装 AI 人声分离模型','<p>从 GitHub 下载约 67 MB 的 UVR-MDX-NET-Voc_FT 模型。应用会校验文件完整性，保存在'+modelDest+'中。下载后可离线使用，音频不会上传。</p><p>请遵守模型发布者的使用条款。也可关闭此窗口，继续使用快速分离。</p><div class="dialog-buttons"><button class="btn primary" id="getModel">下载并启用</button></div>');
       $('getModel').onclick=async()=>{
         if(installing)return;
         installing=true;
@@ -4821,7 +4849,10 @@ initMusic();
           if(audio.paused)finish();
         }catch{
           if(mic)clear();
-          if(button===$('startSing'))showDialog('无法开启麦克风','<p>请检查系统麦克风权限和输入设备。</p>');
+          const mac=window.phonalyzeDesktop?.platform==='macos';
+          if(button===$('startSing'))showDialog('无法开启麦克风',mac?
+            '<p>请在「系统设置 → 隐私与安全性 → 麦克风」中允许 Phonalyze，并检查输入设备。</p>':
+            '<p>请检查系统麦克风权限和输入设备。</p>');
         }
       };
     };
@@ -5065,10 +5096,10 @@ globalThis.createMetronome=function(audio,soundContext,toast){
 <script>
 // Non-fragmented H.264 + AAC MP4. Keep only the sample tables in memory.
 // Each encoded packet is a chunk, so the two encoders may finish in any order.
-function createMovieMux({width,height,fps,rate,samples}) {
-  const frames=Math.ceil(samples*fps/rate), packets=Math.ceil(samples/1024);
+function createMovieMux({width,height,fps,rate,samples,priming=0}) {
+  const frames=Math.ceil(samples*fps/rate), packets=Math.ceil((samples+priming)/1024);
   const reserve=Math.ceil((8192+frames*20+packets*8)/4096)*4096;
-  if(reserve>32*1024*1024 || samples>0xffffffff)throw Error('视频过长，请选择 A–B 片段');
+  if(reserve>32*1024*1024 || samples>0xffffffff || priming<0 || priming>0xffffffff)throw Error('视频过长，请选择 A–B 片段');
   const bytes=(...xs)=>Uint8Array.from(xs);
   const u16=x=>bytes(x>>>8,x);
   const u32=x=>bytes(x>>>24,x>>>16,x>>>8,x);
@@ -5141,7 +5172,7 @@ function createMovieMux({width,height,fps,rate,samples}) {
     }
     const tkhd=full('tkhd',7,zeros(8),u32(id),u32(0),u32(samples),zeros(12),
       u16(video?0:256),u16(0),matrix,u32(video?width*65536:0),u32(video?height*65536:0));
-    const edts=box('edts',full('elst',0,u32(1),u32(samples),u32(shift*step),u32(65536)));
+    const edts=box('edts',full('elst',0,u32(1),u32(samples),u32(video?shift*step:priming),u32(65536)));
     const mdhd=full('mdhd',0,zeros(8),u32(video?90000:rate),u32(count*step),u16(0x55c4),u16(0));
     const hdlr=full('hdlr',0,u32(0),ascii(video?'vide':'soun'),zeros(12),ascii(video?'Phonalyze Video':'Phonalyze Audio'),bytes(0));
     const dinf=box('dinf',full('dref',0,u32(1),full('url ',1)));
@@ -5205,7 +5236,7 @@ function createVideoScene(canvas,project,art,cache={}){
   function clip(x,y,w,h,r=0){c.save();curve(x,y,w,h,r);c.clip()}
   function text(str,x,y,size,color=white,weight=600,align='left',limit=Infinity,mono=false){
     c.textAlign=align;c.textBaseline='middle';c.fillStyle=color;
-    c.font=weight+' '+size+'px '+(mono?'Consolas, ':'')+'"Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif';
+    c.font=weight+' '+size+'px '+(mono?'Consolas,"SF Mono",Menlo,':'')+'"Segoe UI","Microsoft YaHei UI","Microsoft YaHei",-apple-system,"PingFang SC","Hiragino Sans GB",sans-serif';
     if(isFinite(limit))c.fillText(str,x,y,limit);
     else c.fillText(str,x,y);
   }
@@ -5573,7 +5604,7 @@ function createVideoScene(canvas,project,art,cache={}){
     const fontSize=portrait?52:48;
     const limit=W-(portrait?124:228);
     const size=clamp(Math.floor(limit/Math.max(1,Array.from(caption).reduce((n,ch)=>n+(/[^\x00-\x7f]/.test(ch)?1:.57),0))),portrait?28:31,fontSize);
-    c.font='650 '+size+'px "Segoe UI","Microsoft YaHei UI",sans-serif';
+    c.font='650 '+size+'px "Segoe UI","Microsoft YaHei UI",-apple-system,"PingFang SC","Hiragino Sans GB",sans-serif';
     const long=c.measureText(caption).width>limit;
     const parts=[];
     if(long){
@@ -5598,7 +5629,7 @@ function createVideoScene(canvas,project,art,cache={}){
       // Enhanced LRC already supplies the syllable boundaries.
       let sung='';
       for(const word of cue.words)if(word.start<=ms)sung+=word.text;
-      c.font='650 '+size+'px "Segoe UI","Microsoft YaHei UI",sans-serif';
+      c.font='650 '+size+'px "Segoe UI","Microsoft YaHei UI",-apple-system,"PingFang SC","Hiragino Sans GB",sans-serif';
       const left=(W-c.measureText(caption).width)/2;
       clip(left,cy-size,c.measureText(sung).width,size*2);
       text(caption,W/2,cy,size,mint,650,'center',limit);c.restore();
@@ -5735,21 +5766,27 @@ function movieAudio({sampleRate,start,end,mix,vocal,source,stereo}){
 // A deterministic offline export. Render one video frame per output time and
 // feed the AAC encoder complete 1024-sample packets on the same audio clock.
 async function encodeMovie(project,sink,progress){
-  const {width,height,fps,start}=project;
+  const {width,height,fps,start,platform,aacFallback}=project;
+  const mac=platform==='macos';
   const {rate,samples,packet}=movieAudio(project);
-  const mux=createMovieMux({width,height,fps,rate,samples});
   const audioConfig={codec:'mp4a.40.2',sampleRate:rate,numberOfChannels:2,bitrate:192000,aac:{format:'aac'}};
   const bitrate=Math.round((height*width/2073600)*(fps===60?15:10)*1e6);
   let videoConfig;
-  if(typeof VideoEncoder==='undefined'||typeof AudioEncoder==='undefined'||typeof OffscreenCanvas==='undefined')
-    throw Error('当前环境缺少离线编码支持，请更新 WebView2 或使用新版 Edge / Chrome');
+  if(typeof VideoEncoder==='undefined'||typeof OffscreenCanvas==='undefined')
+    throw Error(mac?'当前系统缺少视频离线编码支持，请确认系统为 macOS 14 或更高版本':
+      '当前环境缺少离线编码支持，请更新 WebView2 或使用新版 Edge / Chrome');
   for(const codec of ['avc1.64002a','avc1.4d002a','avc1.42002a']){
     const config={codec,width,height,framerate:fps,bitrate,latencyMode:'quality',avc:{format:'avc'}};
     if((await VideoEncoder.isConfigSupported(config)).supported){videoConfig=config;break}
   }
-  if(!videoConfig)throw Error('当前设备不支持此 H.264 规格，请尝试 720p、30 帧或更新 WebView2');
-  if(!(await AudioEncoder.isConfigSupported(audioConfig)).supported)
-    throw Error('系统未提供 AAC 编码器，请检查 Windows 媒体组件并更新 WebView2');
+  if(!videoConfig)throw Error(mac?'当前设备不支持此 H.264 规格，请尝试 720p、30 帧':
+    '当前设备不支持此 H.264 规格，请尝试 720p、30 帧或更新 WebView2');
+  const webAudio=typeof AudioEncoder!=='undefined'&&(await AudioEncoder.isConfigSupported(audioConfig)).supported;
+  if(!webAudio&&!aacFallback)
+    throw Error(mac?'当前系统未提供 WebCodecs AAC 编码器，请使用 macOS 桌面版 Phonalyze':
+      '系统未提供 AAC 编码器，请检查 Windows 媒体组件并更新 WebView2');
+  const nativeAac=webAudio?null:await sink('aac-begin',rate);
+  const mux=createMovieMux({width,height,fps,rate,samples,priming:nativeAac?.priming||0});
   const canvas=new OffscreenCanvas(width,height);
   const draw=createVideoScene(canvas,project,project.art);
   let parts=[],size=0,error,videoCount=0;
@@ -5765,6 +5802,16 @@ async function encodeMovie(project,sink,progress){
       }catch(e){fail(e)}
     };
   }
+  function consumeNativeAac(packed){
+    if(!packed?.byteLength)return;
+    const view=new DataView(packed.buffer,packed.byteOffset,packed.byteLength);
+    for(let off=0;off<packed.byteLength;){
+      const len=view.getUint32(off,true);off+=4;
+      const chunk=packed.subarray(off,off+len);off+=len;
+      mux.add(false,{byteLength:len},{description:nativeAac.description});
+      parts.push(chunk);size+=len;
+    }
+  }
   async function write(){
     if(!size)return;
     const data=new Uint8Array(size);
@@ -5774,7 +5821,7 @@ async function encodeMovie(project,sink,progress){
     await sink('append',data);
   }
   const video=new VideoEncoder({output:output(true),error:fail});
-  const audio=new AudioEncoder({output:output(false),error:fail});
+  const audio=webAudio?new AudioEncoder({output:output(false),error:fail}):null;
   // Waiting for dequeue rather than a display refresh also works minimized.
   async function space(encoder,max){
     while(encoder.encodeQueueSize>max && !error){
@@ -5786,19 +5833,39 @@ async function encodeMovie(project,sink,progress){
     }
     if(error)throw error;
   }
+  // Batch stereo f32 frames (~0.75 s) per AudioToolbox IPC call when using macOS AAC fallback.
+  const aacBatchCap=32768;
+  let aacBatch=nativeAac?new Float32Array(aacBatchCap*2):null,aacFill=0;
+  async function sendAacBatch(){
+    if(!aacFill)return;
+    const slice=new Uint8Array(aacBatch.buffer,0,aacFill*8).slice();
+    aacFill=0;
+    consumeNativeAac(await sink('aac-chunk',slice));
+  }
   try{
-    video.configure(videoConfig);audio.configure(audioConfig);
+    video.configure(videoConfig);
+    if(audio)audio.configure(audioConfig);
     await sink('begin',mux.reserve);
     let pcm=0,last=-Infinity;
     for(let i=0;i<mux.frames;i++){
       await space(video,6);
       if(size>1024*1024)await write();
       while(pcm<samples && pcm<(i+1)*rate/fps){
-        await space(audio,12);
         const data=packet(pcm);
-        const block=new AudioData({format:'f32-planar',sampleRate:rate,numberOfFrames:1024,numberOfChannels:2,
-          timestamp:Math.round(pcm*1e6/rate),data,transfer:[data.buffer]});
-        try{audio.encode(block)}finally{block.close()}
+        if(audio){
+          await space(audio,12);
+          const block=new AudioData({format:'f32-planar',sampleRate:rate,numberOfFrames:1024,numberOfChannels:2,
+            timestamp:Math.round(pcm*1e6/rate),data,transfer:[data.buffer]});
+          try{audio.encode(block)}finally{block.close()}
+        }else{
+          const count=Math.min(1024,samples-pcm);
+          for(let j=0;j<count;j++){
+            aacBatch[aacFill*2]=data[j];
+            aacBatch[aacFill*2+1]=data[1024+j];
+            aacFill++;
+            if(aacFill===aacBatchCap)await sendAacBatch();
+          }
+        }
         pcm+=1024;
       }
       const us=Math.round(i*1e6/fps);
@@ -5809,7 +5876,12 @@ async function encodeMovie(project,sink,progress){
         last=performance.now();progress(videoCount,mux.frames);
       }
     }
-    await Promise.all([audio.flush(),video.flush()]);
+    if(audio)await Promise.all([audio.flush(),video.flush()]);
+    else{
+      await sendAacBatch();
+      const [tail]=await Promise.all([sink('aac-flush',new Uint8Array(0)),video.flush()]);
+      consumeNativeAac(tail);
+    }
     if(error)throw error;
     await write();
     const header=mux.finish();
@@ -5818,7 +5890,7 @@ async function encodeMovie(project,sink,progress){
   }catch(e){throw error||e}
   finally{
     if(video.state!=='closed')video.close();
-    if(audio.state!=='closed')audio.close();
+    if(audio&&audio.state!=='closed')audio.close();
     project.art?.close();
   }
 }
@@ -5828,11 +5900,13 @@ function runMovieWorker(){
   function sink(type,data){
     return new Promise(resolve=>{
       ack=resolve;
-      postMessage({type,data},data.buffer?[data.buffer]:[]);
+      const transfer=data?.buffer?[data.buffer]:[];
+      postMessage({type,data},transfer);
     });
   }
   onmessage=async e=>{
     if(e.data==='ack'){ack?.();ack=null;return}
+    if(e.data?.type==='ack'){ack?.(e.data.data);ack=null;return}
     try{
       await encodeMovie(e.data,sink,(count,total)=>postMessage({type:'progress',count,total}));
     }catch(err){
@@ -6235,6 +6309,7 @@ function filmProject(song,settings,lyrics,options,preview=false){
 function createVideoExporter({s,lyrics,toast,hideMenus,soundContext,pauseReference}){
   const $=id=>document.getElementById(id),card=$('renderJob');
   const native=!!window.phonalyzeDesktop;
+  const mac=window.phonalyzeDesktop?.platform==='macos'||/Mac/i.test(navigator.platform||'');
   let active=null,renderedPath='';
   function defaults(song,lyric){
     return {title:song.title||song.name,artist:song.artist||'',layout:'wide',size:1080,fps:30,
@@ -6265,6 +6340,12 @@ function createVideoExporter({s,lyrics,toast,hideMenus,soundContext,pauseReferen
     if(!response.ok)throw Error(result);
     return result;
   }
+  async function aacCommand(job,action,n,data){
+    const response=await fetch('/engine/movie/'+job.id+'/'+action+'/'+n,
+      {method:'POST',headers:{'X-Phonalyze':'1'},body:data});
+    if(!response.ok)throw Error(await response.text());
+    return action==='aac-begin'?response.json():response.arrayBuffer();
+  }
   function status(kind,title,detail){
     card.hidden=false;
     card.dataset.state=kind;
@@ -6288,10 +6369,11 @@ function createVideoExporter({s,lyrics,toast,hideMenus,soundContext,pauseReferen
     job.closing=true;
     job.worker?.terminate();
     $('filmCancel').disabled=true;
-    if(native && job.started){
+    if(native && (job.started||job.aacStarted)){
       // Wait for an in-flight begin/append before dropping the temporary file.
       await job.pending?.catch(()=>{});
-      await command(job,'cancel',0).catch(()=>{});
+      if(job.started)await command(job,'cancel',0).catch(()=>{});
+      if(job.aacStarted)await command(job,'aac-cancel',0).catch(()=>{});
     }
     active=null;
     if(error)status('error','视频生成失败',error.message||String(error));
@@ -6312,7 +6394,7 @@ function createVideoExporter({s,lyrics,toast,hideMenus,soundContext,pauseReferen
     catch{
       const range=document.createRange();range.selectNodeContents($('filmDetail'));
       const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);
-      toast('已选中路径，请按 Ctrl+C 复制');
+      toast('已选中路径，请按 '+(mac?'⌘+C':'Ctrl+C')+' 复制');
     }
   };
   async function process(job,message){
@@ -6328,7 +6410,23 @@ function createVideoExporter({s,lyrics,toast,hideMenus,soundContext,pauseReferen
       $('filmDetail').textContent=job.name+' · '+count+' / '+total+' 帧'+eta;
       return;
     }
-    if(type==='begin'){
+    let reply,transfer=[];
+    if(type==='aac-begin'){
+      job.aacStarted=true;
+      const meta=await (job.pending=aacCommand(job,'aac-begin',data));
+      const desc=new Uint8Array(meta.description);
+      reply={description:desc,priming:meta.priming||0};
+      transfer=[desc.buffer];
+    }else if(type==='aac-chunk'){
+      const buf=await (job.pending=aacCommand(job,'aac-chunk',job.aacSeq++,data));
+      reply=new Uint8Array(buf);
+      transfer=[buf];
+    }else if(type==='aac-flush'){
+      const buf=await (job.pending=aacCommand(job,'aac-flush',job.aacSeq));
+      job.aacStarted=false;
+      reply=new Uint8Array(buf);
+      transfer=[buf];
+    }else if(type==='begin'){
       job.started=true;
       if(native)await (job.pending=command(job,type,data,job.name));
     }else if(type==='append'){
@@ -6343,17 +6441,19 @@ function createVideoExporter({s,lyrics,toast,hideMenus,soundContext,pauseReferen
       status('done',native?'分析视频已保存':'分析视频已生成',native?renderedPath:job.name+'.mp4');
       return;
     }
-    if(!job.closing)job.worker.postMessage('ack');
+    if(!job.closing)job.worker.postMessage({type:'ack',data:reply},transfer);
   }
   async function start(song,lyric,opts){
     const id=crypto.getRandomValues(new Uint32Array(2));
-    const job={id:(BigInt(id[0])<<32n|BigInt(id[1])).toString(),seq:0,parts:[],time:performance.now(),
+    const job={id:(BigInt(id[0])<<32n|BigInt(id[1])).toString(),seq:0,aacSeq:0,parts:[],time:performance.now(),
       name:(opts.title.trim()||song.name).slice(0,62)+' - 音乐分析'+(opts.layout==='tall'?' 竖屏':'')+(opts.clip?' 片段':'')};
     active=job;
     status('rendering','正在准备分析视频…',job.name);
     $('filmProgress').value=0;
     try{
       const data=filmProject(song,s.prefs,lyric,opts);
+      data.platform=window.phonalyzeDesktop?.platform||'';
+      data.aacFallback=!!window.phonalyzeDesktop?.aacFallback;
       const art=opts.cover?await artwork(song):null;
       // Built-in and previously cached tracks can still be computing key/tempo.
       while((!song.keys||!song.tempoReady)&&performance.now()-job.time<10000&&active===job&&song===s.track)
@@ -6889,11 +6989,25 @@ if(typeof module!=='undefined')module.exports=filmProject;
     tip.style.top=(p.y>tip.offsetHeight+12?p.y-tip.offsetHeight-9:p.y+19)+'px';
   };
   plot.onpointerleave=()=>$('tip').hidden=true;
+  let wheelZoom=0;
   plot.addEventListener('wheel',e=>{
     if(e.ctrlKey || e.metaKey || drag) return;
     e.preventDefault();
-    if(Math.abs(e.deltaX)>Math.abs(e.deltaY)) seek(s.t+e.deltaX/s.camera.px);
-    else if(!s.overview || e.deltaY<0) zoom(s.overview?s.zoom:s.zoom-Math.sign(e.deltaY)*5);
+    if(Math.abs(e.deltaX)>Math.abs(e.deltaY)) {
+      wheelZoom=0;
+      seek(s.t+e.deltaX/s.camera.px);
+    } else if(!s.overview || e.deltaY<0) {
+      if(e.deltaMode===0 && Math.abs(e.deltaY)<40){
+        wheelZoom+=e.deltaY;
+        if(Math.abs(wheelZoom)<24) return;
+        const steps=Math.trunc(wheelZoom/24);
+        wheelZoom-=steps*24;
+        zoom(s.overview?s.zoom:s.zoom-steps*4);
+      } else {
+        wheelZoom=0;
+        zoom(s.overview?s.zoom:s.zoom-Math.sign(e.deltaY)*5);
+      }
+    }
   },{passive:false});
 // The detector has no external state, so it can run in a Blob worker on
   // both localhost and file://, without fetching an external worker script.
@@ -6959,13 +7073,42 @@ if(typeof module!=='undefined')module.exports=filmProject;
   async function download(blob,ext,name=s.track.name) {
     if(window.phonalyzeDesktop){
       toast('正在保存…');
+      const filename=name+'.'+ext;
+      const chunkBytes=4*1024*1024;
+      let id=0;
       try {
-        const response=await fetch('/engine/export',{method:'POST',headers:{'X-Phonalyze':'1'},
-          body:new Blob([name+'.'+ext,new Uint8Array(1),blob])});
-        const path=await response.text();
-        if(!response.ok)throw Error(path);
+        let path;
+        if(blob.size<=chunkBytes){
+          const head=new TextEncoder().encode(filename);
+          const payload=new Uint8Array(await blob.arrayBuffer());
+          const body=new Uint8Array(head.length+1+payload.length);
+          body.set(head,0);
+          body.set(payload,head.length+1);
+          const response=await fetch('/engine/export',{method:'POST',headers:{'X-Phonalyze':'1'},body});
+          path=await response.text();
+          if(!response.ok)throw Error(path);
+        } else {
+          id=crypto.getRandomValues(new Uint32Array(1))[0]||1;
+          const send=async (cmd,n,body)=>{
+            const res=await fetch('/engine/export/'+id+'/'+cmd+'/'+n,{method:'POST',headers:{'X-Phonalyze':'1'},body});
+            const text=await res.text();
+            if(!res.ok)throw Error(text);
+            return text;
+          };
+          await send('begin',0,new TextEncoder().encode(filename));
+          let seq=0;
+          for(let off=0;off<blob.size;off+=chunkBytes){
+            const part=new Uint8Array(await blob.slice(off,off+chunkBytes).arrayBuffer());
+            await send('append',seq++,part);
+          }
+          path=await send('finish',seq);
+          id=0;
+        }
         toast('已保存至 '+path,5500);
-      }catch(error){toast('保存失败 · '+error.message,5500)}
+      }catch(error){
+        if(id) fetch('/engine/export/'+id+'/cancel/0',{method:'POST',headers:{'X-Phonalyze':'1'}}).catch(()=>{});
+        toast('保存失败 · '+error.message,5500);
+      }
       return;
     }
     const a=document.createElement('a');
@@ -7144,9 +7287,13 @@ if(typeof module!=='undefined')module.exports=filmProject;
         $('spectrum').setAttribute('aria-checked',false);
         describe();render();dialog.close();
       } catch(e) {
-        if(dialog.open && $('yesMic')===button) message('未能开启麦克风',e.name==='NotAllowedError'?
-          '麦克风权限未开启。请在浏览器的网站权限中允许麦克风，然后重试。':
-          '请检查录音设备是否可用，并使用支持麦克风的浏览器，通过本机页面或 HTTPS 打开。');
+        if(dialog.open && $('yesMic')===button) {
+          const mac=window.phonalyzeDesktop?.platform==='macos';
+          message('未能开启麦克风',e.name==='NotAllowedError'?
+            (mac?'麦克风权限未开启。请在「系统设置 → 隐私与安全性 → 麦克风」中允许 Phonalyze，然后重试。':
+              '麦克风权限未开启。请在系统或浏览器的网站权限中允许麦克风，然后重试。'):
+            '请检查录音设备是否可用，并确认当前环境支持麦克风访问。');
+        }
       }
     };
   };

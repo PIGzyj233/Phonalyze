@@ -322,7 +322,10 @@
           if(audio.paused)finish();
         }catch{
           if(mic)clear();
-          if(button===$('startSing'))showDialog('无法开启麦克风','<p>请检查系统麦克风权限和输入设备。</p>');
+          const mac=window.phonalyzeDesktop?.platform==='macos';
+          if(button===$('startSing'))showDialog('无法开启麦克风',mac?
+            '<p>请在「系统设置 → 隐私与安全性 → 麦克风」中允许 Phonalyze，并检查输入设备。</p>':
+            '<p>请检查系统麦克风权限和输入设备。</p>');
         }
       };
     };
